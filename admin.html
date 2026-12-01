@@ -4042,7 +4042,7 @@
     return g && STM_TYPE[g] ? g : (STM_CAT[r.category] || "Uncategorized");
   }
   function stmQty(r, k) { var q = Number(r[k]) || 0; return stm.unit === "pcs" ? q : q * (Number(r.size_ml) || 0) / 1000; }
-  var stmFmt = function (v) { return stm.unit === "pcs" ? Math.round(v).toLocaleString("en-IN") : v.toLocaleString("en-IN", { minimumFractionDigits: 3, maximumFractionDigits: 3 }); };
+  var stmFmt = function (v) { return stm.unit === "pcs" ? Math.round(v).toLocaleString("en-IN") : v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
   function stmMonthStart(d) { return d.slice(0, 8) + "01"; }
   function stmPrevMonth(d) {
     var y = +d.slice(0, 4), m = +d.slice(5, 7) - 1; if (m === 0) { m = 12; y--; }
@@ -4158,7 +4158,7 @@
   });
   $("stm-csv").addEventListener("click", function () {
     if (!stm.rows.length) { toast("Nothing to export."); return; }
-    var c = stmCalc(), u = stm.unit === "pcs" ? "bottles" : "litres", f = function (v) { return stm.unit === "pcs" ? Math.round(v) : v.toFixed(3); };
+    var c = stmCalc(), u = stm.unit === "pcs" ? "bottles" : "litres", f = function (v) { return stm.unit === "pcs" ? Math.round(v) : Math.round(v * 100) / 100; };
     var rows = [];
     ["FL", "BEER", "IML"].forEach(function (k) { var o = c.ty[k]; if (o) rows.push(["Category", k === "BEER" ? "Beer" : k, "", f(o.op), f(o.si), f(o.so), f(o.cl)]); });
     STM_GROUPS.forEach(function (g) { var o = c.by[g[0]]; if (o) rows.push(["Sub-category", g[0], g[1] === "BEER" ? "Beer" : g[1], f(o.op), f(o.si), f(o.so), f(o.cl)]); });
