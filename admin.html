@@ -358,6 +358,8 @@
   .stm-t tr.grp.sel td:first-child::before { content: "▾ "; }
   .stm-t td.tp { color: var(--muted); font-size: 0.8rem; }
   .stm-t tfoot td { color: var(--gold); }
+  .stm-t tbody.cat-tot td { font-weight: 600; background: var(--panel-2); }
+  .stm-t tbody.cat-tot tr.first td { border-top: 2px solid var(--line); }
   .stm-t .sub-table select { padding: 3px 6px; font-size: 0.78rem; }
   .stm-t .sub-table td { white-space: nowrap; }
   .ind-cases { margin-bottom: 14px; padding: 14px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--bg); }
@@ -4127,6 +4129,11 @@
             }).join("") + "</tbody></table></td></tr>";
         }
         return row;
+      }).join("") + "</tbody>" +
+      // Per-category totals under the sub-categories, as on the excise register
+      '<tbody class="cat-tot">' + [["FL", "Foreign Liquor"], ["BEER", "Beer"], ["IML", "India Made Liquor"]].map(function (k, i) {
+        var o = c.ty[k[0]] || { op: 0, si: 0, so: 0, cl: 0 };
+        return "<tr" + (i === 0 ? ' class="first"' : "") + "><td>Total : " + k[1] + '</td><td class="tp">' + (k[0] === "BEER" ? "Beer" : k[0]) + "</td>" + cells(o) + "</tr>";
       }).join("") + "</tbody>" + foot.replace("<td>Total</td>", "<td>Total</td><td></td>");
   }
   $("stm-from").addEventListener("change", stmFetch);
