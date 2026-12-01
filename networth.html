@@ -1907,6 +1907,7 @@
   }
   document.addEventListener("click", function (e) {
     var tile = e.target.closest("[data-acct]");
+    if (tile && /^cc_/.test(tile.dataset.acct) && tile.closest("#cc-tiles")) { openPay(null, tile.dataset.acct); return; }
     if (tile) { var b = $("book-" + tile.dataset.acct); if (b) b.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
     var mr = e.target.closest("tr.mrow[data-mkey]");
     if (mr) { var k = mr.dataset.mkey; state.monthOpen[k] = !state.monthOpen[k]; render(); return; }
@@ -5650,7 +5651,7 @@
       var d = cardDue(c.code); total += Math.max(0, d);
       var spent = cardMoves(c.code).filter(function (x) { return x.g === "spend" && x.date.slice(0, 7) === tm; }).reduce(function (s, x) { return s + x.amt; }, 0);
       var di = cardDueInfo(c), al = di && di.alert;
-      return '<button type="button" class="tile' + (al ? (di.days < 0 ? " due-late" : " due-soon") : "") + '" data-acct="' + esc(c.code) + '" title="Go to the month-by-month statement"><div class="l">' + esc(cardName(c.code)) + '</div><div class="a' + (d > 0.5 ? " neg" : "") + '">' + inr.format(d) +
+      return '<button type="button" class="tile' + (al ? (di.days < 0 ? " due-late" : " due-soon") : "") + '" data-acct="' + esc(c.code) + '" title="Pay this card\'s bill"><div class="l">' + esc(cardName(c.code)) + '</div><div class="a' + (d > 0.5 ? " neg" : "") + '">' + inr.format(d) +
         '</div><div class="d">Spent ' + inr.format(spent) + " this month</div>" +
         (al ? '<div class="due-flag">⏰ ' + dueText(di) + " · " + fmtDate(di.due) + " · pay " + inr2.format(di.amt) + "</div>"
           : !di ? ""
@@ -5746,15 +5747,21 @@
   });
 
   // Pay a card bill from a bank account
-  function openPay(p) {
+  // Fills the amount with the card's total outstanding; switching the card refills it unless it was typed over
+  function payFill() {
+    var d = cardDue($("cp-card").value), v = d > 0.5 ? (Math.round(d * 100) / 100).toFixed(2).replace(/\.00$/, "") : "";
+    $("cp-amt").value = v; $("cp-amt").placeholder = d > 0.5 ? "" : "Nothing outstanding"; cc.payAuto = v;
+  }
+  $("cp-card").addEventListener("change", function () { if (!cc.payEditing && $("cp-amt").value === (cc.payAuto || "")) payFill(); });
+  function openPay(p, code) {
     if (!state.cards.length) { toast("Add a card first."); return; }
     hideCardForms("cc-pay-form"); $("cc-pay-form").hidden = false; cc.payEditing = p ? p.id : null; renderCards();
     $("cc-pay-title").textContent = p ? "Edit card bill payment" : "Pay card bill"; $("cp-save").textContent = p ? "Save changes" : "Save payment";
-    $("cp-date").value = p ? p.pay_date : todayISO(); $("cp-card").value = p ? p.card_code : state.cards[0].code;
+    $("cp-date").value = p ? p.pay_date : todayISO(); $("cp-card").value = p ? p.card_code : code || state.cards[0].code;
     $("cp-from").value = p ? p.paid_from : (state.accounts[0] ? state.accounts[0].code : "");
     $("cp-amt").value = p ? p.amount : ""; $("cp-note").value = p ? p.note || "" : "";
-    if (!p) { var d = cardDue($("cp-card").value); if (d > 0) $("cp-amt").placeholder = "Due " + inr2.format(d); }
-    $("cc-pay-form").scrollIntoView({ behavior: "smooth", block: "center" }); $("cp-amt").focus();
+    if (!p) payFill();
+    $("cc-pay-form").scrollIntoView({ behavior: "smooth", block: "center" }); $("cp-amt").focus({ preventScroll: true }); $("cp-amt").select();
   }
   $("cc-pay-open").addEventListener("click", function () { if (!$("cc-pay-form").hidden && !cc.payEditing) { $("cc-pay-form").hidden = true; return; } openPay(null); });
   $("cp-cancel").addEventListener("click", function () { $("cc-pay-form").hidden = true; cc.payEditing = null; });
