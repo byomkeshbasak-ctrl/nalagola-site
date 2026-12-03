@@ -927,7 +927,7 @@
           <div class="perf-box perf-wide">
             <div class="perf-t" id="perf-ct">Business capital <span>month end</span></div>
             <div class="perf-chart" id="perf-cap" aria-labelledby="perf-ct"></div>
-            <div class="perf-key"><span><i class="ln" style="background:var(--gold)"></i>Business capital</span><span><i style="background:#7fcf9a"></i>Up on the period before</span><span><i style="background:#e07a6a"></i>Down</span></div>
+            <div class="perf-key"><span><i class="ln" style="background:var(--gold)"></i>Business capital (left axis)</span><span><i class="ln" style="background:#e07a6a"></i>Taken out to personal accounts (right axis)</span><span><i class="ln" style="background:#7fcf9a"></i>Profit kept in the business (right axis)</span></div>
           </div>
         </div>
       </div>
@@ -2801,15 +2801,42 @@
       for (var d = r[0] < START_DATE ? START_DATE : r[0]; d <= stop; d = addDays(d, 1)) pts.push({ k: d, end: d, c: capitalAt(d) });
     }
     if (!pts.length) { box.innerHTML = ""; return; }
+    // Flows for each point: net profit, money taken out to personal accounts (less money put back in from them),
+    // and the profit kept in the business = net profit − money taken out. Day view runs them up through the month.
+    var mode0 = state.perfMode, prof = {}; state.perfMode = day ? "day" : "month";
+    perfData().forEach(function (q) { prof[q.k] = day ? q.dayShop + q.dayBar : q.shop + q.bar; }); state.perfMode = mode0;
+    var isP = function (a) { return /^p_/.test(a || ""); }, keyOf = function (d) { return day ? d : d.slice(0, 7); }, fl = {};
+    state.transfers.forEach(function (tr) {
+      if (tr.transfer_date < START_DATE) return;
+      var k2 = keyOf(tr.transfer_date), a = Number(tr.amount), f = fl[k2] || (fl[k2] = { out: 0, inn: 0 });
+      if (!isP(tr.from_account) && isP(tr.to_account)) f.out += a; else if (isP(tr.from_account) && !isP(tr.to_account)) f.inn += a;
+    });
+    var run = { p: 0, o: 0, i: 0 };
+    pts.forEach(function (p, i) {
+      var f = fl[p.k] || { out: 0, inn: 0 }, pr = prof[p.k] || 0;
+      if (day) { run.p += pr; run.o += f.out; run.i += f.inn; p.profit = run.p; p.out = run.o; p.inn = run.i; } else { p.profit = pr; p.out = f.out; p.inn = f.inn; }
+      p.taken = p.out - p.inn; p.kept = p.profit - p.taken;
+    });
     $("perf-ct").innerHTML = "Business capital <span>" + (day ? "end of each day, " + perfLabel(state.month + "-01", true).replace(/^\d+ /, "") : "month end, this month to date") + "</span>";
-    var n = pts.length, W = 1160, H = 230, L = 52, R = 24, T = 26, B = 24, iw = W - L - R, ih = H - T - B;
+    var n = pts.length, W = 1160, H = 230, L = 52, R = 52, T = 26, B = 24, iw = W - L - R, ih = H - T - B;
     var step = iw / Math.max(1, n), X = function (i) { return L + step * (i + 0.5); };
     var vals = pts.map(function (p) { return p.c.total; }), mx = Math.max.apply(null, vals), mn = Math.min.apply(null, vals);
     // Zoom to the range so month-to-month moves are visible; pad 15% each side
     var pad = Math.max((mx - mn) * 0.15, Math.abs(mx) * 0.02, 1000), top = mx + pad, bot = mn - pad;
     var Y = function (v) { return T + ih * (top - v) / (top - bot); };
+    // Right axis for the two flow lines, always including zero
+    var fv = pts.reduce(function (a, p) { return a.concat([p.taken, p.kept]); }, [0]), fTop = Math.max.apply(null, fv), fBot = Math.min.apply(null, fv);
+    var fPad = Math.max((fTop - fBot) * 0.12, 1000); fTop += fPad; fBot = fBot < 0 ? fBot - fPad : 0;
+    var Y2 = function (v) { return T + ih * (fTop - v) / (fTop - fBot); };
     var g = "";
-    for (var i = 0; i <= 4; i++) { var v = top - (top - bot) * i / 4, yy = Y(v); g += '<line class="gl" x1="' + L + '" x2="' + (W - R) + '" y1="' + yy + '" y2="' + yy + '"/><text class="ax" x="' + (L - 5) + '" y="' + (yy + 3) + '" text-anchor="end">' + shortAmt(v) + "</text>"; }
+    for (var i = 0; i <= 4; i++) { var v = top - (top - bot) * i / 4, yy = Y(v), v2 = fTop - (fTop - fBot) * i / 4; g += '<line class="gl" x1="' + L + '" x2="' + (W - R) + '" y1="' + yy + '" y2="' + yy + '"/><text class="ax" x="' + (L - 5) + '" y="' + (yy + 3) + '" text-anchor="end">' + shortAmt(v) + '</text><text class="ax" x="' + (W - R + 5) + '" y="' + (yy + 3) + '">' + shortAmt(v2) + "</text>"; }
+    if (fBot < 0) { var z0 = Y2(0); g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + z0 + '" y2="' + z0 + '" stroke="var(--line-strong)" stroke-dasharray="2 4"/>'; }
+    var flow = function (key, col) {
+      var d2 = pts.map(function (p, i) { return X(i).toFixed(1) + " " + Y2(p[key]).toFixed(1); }).join(" L");
+      return (n > 1 ? '<path d="M' + d2 + '" fill="none" stroke="' + col + '" stroke-width="1.8" stroke-dasharray="6 4"/>' : "") +
+        pts.map(function (p, i) { return '<circle cx="' + X(i).toFixed(1) + '" cy="' + Y2(p[key]).toFixed(1) + '" r="' + (day ? 1.8 : 3.2) + '" fill="' + col + '"/>'; }).join("");
+    };
+    var flows = flow("taken", "#e07a6a") + flow("kept", "#7fcf9a");
     var every = Math.max(1, Math.ceil(n / (day ? 16 : 12)));
     var xl = pts.map(function (p, i) { return i % every === 0 || n <= 12 ? '<text class="ax" x="' + X(i).toFixed(1) + '" y="' + (H - 7) + '" text-anchor="middle">' + perfLabel(p.k) + "</text>" : ""; }).join("");
     var path = pts.map(function (p, i) { return X(i).toFixed(1) + " " + Y(p.c.total).toFixed(1); }).join(" L");
@@ -2820,12 +2847,15 @@
       var lab = !day && dlt != null ? '<text x="' + X(i).toFixed(1) + '" y="' + (Y(p.c.total) - 10).toFixed(1) + '" text-anchor="middle" font-size="11" font-weight="600" fill="' + col + '">' + (dlt >= 0 ? "▲ +" : "▼ ") + shortAmt(dlt) + "</text>" : "";
       return '<circle cx="' + X(i).toFixed(1) + '" cy="' + Y(p.c.total).toFixed(1) + '" r="' + (day ? 2.6 : 4.5) + '" fill="' + col + '" stroke="var(--bg)" stroke-width="1.5"/>' + lab;
     }).join("");
-    box.innerHTML = '<svg viewBox="0 0 ' + W + " " + H + '">' + g + area + line + dots + xl + '<line class="hov" y1="' + T + '" y2="' + (T + ih) + '" x1="-10" x2="-10"/><rect class="hit" x="' + L + '" y="' + T + '" width="' + iw + '" height="' + ih + '" fill="transparent"/></svg><div class="perf-tip" hidden></div>';
+    box.innerHTML = '<svg viewBox="0 0 ' + W + " " + H + '">' + g + area + flows + line + dots + xl + '<line class="hov" y1="' + T + '" y2="' + (T + ih) + '" x1="-10" x2="-10"/><rect class="hit" x="' + L + '" y="' + T + '" width="' + iw + '" height="' + ih + '" fill="transparent"/></svg><div class="perf-tip" hidden></div>';
     perfHover(box, W, pts.map(function (p, i) { return X(i); }), function (i) {
       var p = pts[i], c = p.c, dlt = i ? c.total - pts[i - 1].c.total : null, row = function (a, b) { return "<div><span>" + a + "</span><span>" + b + "</span></div>"; };
       return "<b>" + (day ? fmtDate(p.k) : perfLabel(p.k, true) + (p.partial ? " (to " + fmtDate(p.end) + ")" : "")) + "</b>" + row("Business capital", inr.format(c.total)) +
         (dlt != null ? row("Change on " + (day ? "the day before" : "last month"), '<span class="' + (dlt >= 0 ? "pos" : "neg") + '">' + (dlt >= 0 ? "+" : "−") + inr.format(Math.abs(dlt)) + "</span>") : "") +
-        row("Stock at cost", inr.format(c.stock)) + row("Bank + Bevco + cash", inr.format(c.bank + c.bevco + c.cash + c.rem)) + row("Credit given", inr.format(c.credit)) + row("Cash credit used", "−" + inr.format(c.cc));
+        '<div style="border-top:1px solid var(--line);margin:4px 0"></div>' + (day ? '<div><span style="color:var(--muted)">Month to date</span><span></span></div>' : "") +
+        row("Net profit", inr.format(p.profit)) + row("Taken out to personal", inr.format(p.out)) + (p.inn ? row("Put in from personal", inr.format(p.inn)) : "") +
+        row("Profit kept in the business", '<span class="' + (p.kept >= 0 ? "pos" : "neg") + '">' + (p.kept < 0 ? "−" : "") + inr.format(Math.abs(p.kept)) + "</span>") +
+        (dlt != null && !day ? row("Other changes", (function (o) { return (o < 0 ? "−" : "") + inr.format(Math.abs(o)); })(dlt - (p.profit - p.taken))) : "");
     });
   }
   if ($("perf-mode")) $("perf-mode").addEventListener("click", function (e) {
