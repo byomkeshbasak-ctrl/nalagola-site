@@ -1701,7 +1701,7 @@
         <details class="hl-more" style="margin-top:16px">
           <summary><h3>Rules this book follows</h3></summary>
           <ul class="ct-rules">
-            <li><b>Signal:</b> a BUY in NSE bulk or block deals by any of the 58 qualifying fund houses below (each has 8 or more completed copyable buys on record), ₹5 Cr or more in a stock on the day, at ₹10 or more a share. If several fund houses buy the same stock on the same day, only one signal is kept: tier 1 first, then the bigger deal.</li>
+            <li><b>Signal:</b> a BUY in NSE bulk or block deals by any of the 58 qualifying fund houses below (each has 8 or more completed copyable buys on record; names are matched with the same rules as inst.py, so brokers, prop desks and ODI issuers never count), ₹5 Cr or more in a stock on the day, at ₹10 or more a share. If several fund houses buy the same stock on the same day, only one signal is kept: tier 1 first, then the bigger deal.</li>
             <li><b>Entry:</b> the next trading day's open. Each position is 4% of the book's value that morning, so sizes grow with profits and shrink with losses. At most 25 open, one per stock. When slots are short, tier 1 signals are filled first, then the larger deals. The stop starts working the day after entry.</li>
             <li><b>Hard stop:</b> 20% below the entry price. If a stock opens below the stop, the exit is at that open.</li>
             <li><b>Day-60 check:</b> on the 60th trading day, exit at the close if it's below the entry price.</li>
@@ -4990,12 +4990,12 @@
       sb.from("ct_positions").select("*").order("entry_date", { ascending: false }).order("id", { ascending: false }),
       sb.from("ct_daily").select("*").order("d"),
       sb.from("ct_signals").select("*").order("deal_date", { ascending: false }).order("id", { ascending: false }).limit(40),
-      sb.from("ct_families").select("family, tier").order("sort"),
+      sb.from("ct_families").select("family, tier").eq("qualified", true).order("family"),
       sb.from("ct_runs").select("at, ok, detail").order("at", { ascending: false }).limit(1)
     ]);
     ct.busy = false;
     if (q[0].error) { $("ct-total-s").textContent = "Couldn't load the book: " + q[0].error.message; return; }
-    ct.cfg = q[0].data; ct.pos = q[1].data || []; ct.daily = q[2].data || []; ct.sigs = q[3].data || []; ct.famRows = q[4].data || []; ct.fams = ct.famRows.map(function (x) { return x.family; }); ct.run = (q[5].data || [])[0] || null;
+    ct.cfg = q[0].data; ct.pos = q[1].data || []; ct.daily = q[2].data || []; ct.sigs = q[3].data || []; ct.famRows = (q[4].data || []).filter(function (f, i, all) { return all.findIndex(function (g) { return g.family === f.family; }) === i; }); ct.fams = ct.famRows.map(function (x) { return x.family; }); ct.run = (q[5].data || [])[0] || null;
     renderCopy();
   }
   // XIRR on the money actually put into trades: each buy is money out on its entry date, each sale money back
