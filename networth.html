@@ -5187,10 +5187,10 @@
     var nextSize = Number(c.pos_pct) * eq;
     // Signals not yet bought: waiting for the next open first, then skipped, newest first within each
     var sigRows = ct.sigs.filter(function (x) { return x.status === "pending"; }).sort(function (a, b) { return (a.status === "pending" ? 0 : 1) - (b.status === "pending" ? 0 : 1) || (a.deal_date < b.deal_date ? 1 : a.deal_date > b.deal_date ? -1 : b.id - a.id); });
-    $("ct-sigs").innerHTML = sigRows.length ? head([[""], ["Stock"], ["Fund house"], ["Deal", 1], ["Entry range", 1], ["Qty", 1], ["Live", 1], [""]]) + "<tbody>" + sigRows.map(function (x) {
+    $("ct-sigs").innerHTML = sigRows.length ? head([[""], ["Stock"], ["Fund house"], ["Deal price", 1], ["Entry range", 1], ["Qty", 1], ["Live", 1], [""]]) + "<tbody>" + sigRows.map(function (x) {
       var cmp = x.cmp != null ? Number(x.cmp) : null, lo = cmp ? ctRange(x).lo : null, hi = cmp ? ctRange(x).hi : null, q3 = cmp ? Math.floor(nextSize / cmp) : 0, k = "s" + x.id, isOpen = ctExpanded.has(k);
       return '<tr class="ct-row' + (isOpen ? " open" : "") + '" data-x="' + k + '" tabindex="0" aria-expanded="' + isOpen + '"><td class="ct-chev"><span>›</span></td><td><b>' + esc(x.symbol) + "</b>" + (Number(x.add_no) > 1 ? ' <span class="imp-tag">add-on ' + x.add_no + "</span>" : "") + '</td><td class="ct-ell" title="' + esc(x.family) + '">' + esc(x.family) + "</td>" +
-        '<td class="num">' + ctCr(Number(x.value)) + '</td><td class="num">' + (cmp ? inr2.format(lo) + "–" + inr2.format(hi) : "–") + '</td><td class="num">' + (q3 ? "≈ " + q3 : "–") + "</td>" +
+        '<td class="num">' + inr2.format(x.avg_price) + '</td><td class="num">' + (cmp ? inr2.format(lo) + "–" + inr2.format(hi) : "–") + '</td><td class="num">' + (q3 ? "≈ " + q3 : "–") + "</td>" +
         '<td class="num ct-livecell" data-sig="' + x.id + '">' + (cmp ? '<span class="muted">' + inr2.format(cmp) + "</span>" : "–") + '</td><td><div class="ct-buyslot" data-sig="' + x.id + '"></div></td></tr>' +
         '<tr class="ct-det" data-for="' + k + '"' + (isOpen ? "" : " hidden") + '><td></td><td colspan="7"><div class="ct-detgrid">' +
         "<div><span>Company</span>" + esc(x.security || "") + (ct.sec[x.symbol] ? " · " + esc(ct.sec[x.symbol]) : "") + "</div>" +
