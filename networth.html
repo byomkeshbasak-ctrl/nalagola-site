@@ -5112,10 +5112,24 @@
 
     // Signals
     var st2 = { entered: '<span class="imp-tag new">Bought</span>', skipped: '<span class="imp-tag">Skipped</span>', pending: '<span class="imp-tag nf">Buying at next open</span>' };
-    $("ct-sigs").innerHTML = ct.sigs.length ? head([["Deal date"], ["Stock"], ["Fund house"], ["Deal", 1], ["Their price", 1], ["Status"]]) + "<tbody>" + ct.sigs.map(function (x) {
+    // Our side of each signal: the fill and that day's range once bought; before that, the expected range and size
+    var posById = {}; ct.pos.forEach(function (p) { posById[p.id] = p; });
+    var nextSize = Number(c.pos_pct) * eq;
+    $("ct-sigs").innerHTML = ct.sigs.length ? head([["Deal date"], ["Stock"], ["Fund house"], ["Deal", 1], ["Their price", 1], ["Our entry", 1], ["Qty", 1], ["CMP", 1], ["Status"]]) + "<tbody>" + ct.sigs.map(function (x) {
+      var p = posById[x.position_id], cmp = p && p.status === "open" ? Number(p.last_close) : x.cmp != null ? Number(x.cmp) : null, cmpD = p && p.status === "open" ? p.last_date : x.cmp_date;
+      var lo = x.entry_lo != null ? Number(x.entry_lo) : null, hi = x.entry_hi != null ? Number(x.entry_hi) : null, ent = "–", qty = "–";
+      if (p) {
+        ent = inr2.format(p.entry_price) + "<small>" + (lo != null ? "day range " + inr2.format(lo) + "–" + inr2.format(hi) : fmtDate(p.entry_date)) + "</small>";
+        qty = p.qty + "<small>" + inr.format(Number(p.qty) * Number(p.entry_price)) + "</small>";
+      } else if (x.status === "pending" && cmp) {
+        ent = inr2.format(cmp * 0.98) + "–" + inr2.format(cmp * 1.02) + "<small>expected, next open</small>";
+        var eq2 = Math.floor(nextSize / cmp); qty = (eq2 ? "≈ " + eq2 : "–") + "<small>" + inr.format(nextSize) + " position</small>";
+      }
+      var cmpTxt = cmp == null ? "–" : inr2.format(cmp) + (p ? '<small class="' + (cmp >= Number(p.entry_price) ? "pos" : "neg") + '">' + ctPct(cmp / Number(p.entry_price) - 1) + " vs entry</small>" : '<small class="' + (cmp >= Number(x.avg_price) ? "pos" : "neg") + '">' + ctPct(cmp / Number(x.avg_price) - 1) + " vs theirs</small>");
+      if (p && p.status === "closed") cmpTxt = (x.cmp != null ? inr2.format(x.cmp) : "–") + "<small>sold at " + inr2.format(p.exit_price) + "</small>";
       return "<tr><td>" + fmtDate(x.deal_date) + "</td><td><b>" + esc(x.symbol) + "</b><small>" + esc(x.security || "") + "</small></td><td>" + esc(x.family) + "<small>" + esc(x.kinds) + '</small></td><td class="num">' + ctCr(Number(x.value)) +
-        '</td><td class="num">' + inr2.format(x.avg_price) + "</td><td>" + (st2[x.status] || esc(x.status)) + (x.note ? "<small>" + esc(x.note) + "</small>" : "") + "</td></tr>";
-    }).join("") + "</tbody>" : '<tbody><tr><td class="ct-empty">No qualifying deals yet. They appear here as the 15 fund houses buy.</td></tr></tbody>';
+        '</td><td class="num">' + inr2.format(x.avg_price) + '</td><td class="num">' + ent + '</td><td class="num">' + qty + '</td><td class="num"' + (cmpD ? ' title="NSE close ' + fmtDate(cmpD) + '"' : "") + ">" + cmpTxt + "</td><td>" + (st2[x.status] || esc(x.status)) + (x.note && x.status !== "entered" ? "<small>" + esc(x.note) + "</small>" : "") + "</td></tr>";
+    }).join("") + "</tbody>" : '<tbody><tr><td class="ct-empty">No qualifying deals yet. They appear here as the fund houses buy.</td></tr></tbody>';
     $("ct-fam-list").textContent = ct.fams.length ? "Fund houses followed: " + ct.fams.join(", ") + "." : "";
   }
   function ctEquityChart(days, start, n0) {
