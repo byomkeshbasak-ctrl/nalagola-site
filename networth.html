@@ -1723,7 +1723,7 @@
         <div class="table-wrap" role="region" aria-label="Closed trades" tabindex="0"><table id="ct-closed" class="ct-t"></table></div>
       </section>
       <section class="card" aria-labelledby="ct-sig-h">
-        <div class="chart-h"><h3 id="ct-sig-h">Signals not yet bought</h3><span class="muted">waiting for the next open, or skipped · latest 40</span></div>
+        <div class="chart-h"><h3 id="ct-sig-h">Signals not yet bought</h3><span class="muted">bought at the next open</span></div>
         <div class="kite-bar" id="kite-bar"></div>
         <div class="table-wrap" role="region" aria-label="Signals not yet bought" tabindex="0"><table id="ct-sigs" class="ct-t ct-fit"></table></div>
         <dialog class="ct-dlg" id="gtt-dlg" aria-labelledby="gtt-h">
@@ -5159,7 +5159,7 @@
     // Our side of each signal: the fill and that day's range once bought; before that, the expected range and size
     var nextSize = Number(c.pos_pct) * eq;
     // Signals not yet bought: waiting for the next open first, then skipped, newest first within each
-    var sigRows = ct.sigs.filter(function (x) { return x.status !== "entered"; }).sort(function (a, b) { return (a.status === "pending" ? 0 : 1) - (b.status === "pending" ? 0 : 1) || (a.deal_date < b.deal_date ? 1 : a.deal_date > b.deal_date ? -1 : b.id - a.id); });
+    var sigRows = ct.sigs.filter(function (x) { return x.status === "pending"; }).sort(function (a, b) { return (a.status === "pending" ? 0 : 1) - (b.status === "pending" ? 0 : 1) || (a.deal_date < b.deal_date ? 1 : a.deal_date > b.deal_date ? -1 : b.id - a.id); });
     $("ct-sigs").innerHTML = sigRows.length ? head([["Stock"], ["Fund house"], ["Deal", 1], ["Our entry", 1], ["Qty", 1], ["CMP", 1], ["Status"]]) + "<tbody>" + sigRows.map(function (x) {
       var cmp = x.cmp != null ? Number(x.cmp) : null, ent = "–", qty = "–", pend = x.status === "pending";
       if (pend && cmp) {
