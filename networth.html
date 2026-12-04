@@ -5155,7 +5155,7 @@
     $("ct-open").innerHTML = open.length ? head([[""], ["Stock"], ["Fund house"], ["Entry", 1], ["Qty", 1], ["Last close", 1], ["P&L", 1], ["Stop", 1], ["Kite SL"]]) + "<tbody>" + sorted.map(function (p) {
       var q2 = Number(p.qty), ep = Number(p.entry_price), lc = Number(p.last_close), pl = q2 * (lc - ep) - Number(p.cost_in), toStop = lc / Number(p.stop) - 1;
       var an = (sigAdd[p.signal_id] || 1) > 1 ? " · add-on " + sigAdd[p.signal_id] : "", k = "p" + p.id, isOpen = ctExpanded.has(k);
-      var hard = ctTick(ep * 0.8), trail = p.trail_on ? ctTick(Number(p.high_close) * 0.75) : null;
+      var hard = ctSnap(ep * 0.8, ctTk(p.symbol), "f"), trail = p.trail_on ? ctSnap(Number(p.high_close) * 0.75, ctTk(p.symbol), "f") : null;
       return '<tr class="ct-row' + (toStop < 0.05 ? " near" : "") + (isOpen ? " open" : "") + '" data-x="' + k + '" tabindex="0" aria-expanded="' + isOpen + '"><td class="ct-chev"><span>›</span></td><td><b>' + esc(p.symbol) + "</b>" + (an ? ' <span class="imp-tag">add-on</span>' : "") + (p.source === "kite" ? "" : ' <span class="ct-dim" title="Simulated entry from the earlier paper book, not a Kite order">paper</span>') + '</td><td class="ct-ell" title="' + esc(p.family) + '">' + esc(p.family) + "</td>" +
         '<td class="num">' + inr2.format(ep) + '</td><td class="num">' + q2 + '</td><td class="num">' + inr2.format(lc) + "</td>" +
         '<td class="num ' + (pl >= 0 ? "pos" : "neg") + '">' + ctSigned(pl) + ' <span class="ct-dim">' + ctPct(lc / ep - 1) + "</span></td>" +
@@ -5165,7 +5165,7 @@
         "<div><span>Their deal</span>" + inr2.format(p.deal_price) + " · " + ctCr(Number(p.deal_value)) + " · " + esc(p.kinds || "") + " deal on " + fmtDate(p.deal_date) + "</div>" +
         "<div><span>Our entry</span>" + inr2.format(ep) + " on " + fmtDate(p.entry_date) + " · invested " + inr.format(q2 * ep) + " · " + (p.source === "kite" ? "Kite order " + esc(p.kite_order_id || "") : "paper (simulated)") + "</div>" +
         "<div><span>Value now</span>" + inr.format(q2 * lc) + (p.prev_close ? ' · <span class="' + (lc >= Number(p.prev_close) ? "pos" : "neg") + '">' + ctPct(lc / Number(p.prev_close) - 1) + " today</span>" : "") + " · day " + p.days_held + "</div>" +
-        "<div><span>Stops</span>hard " + inr2.format(hard) + " · trailing " + (trail ? inr2.format(trail) : "starts above " + inr2.format(ctTick(ep * 1.3))) + " · " + ctPct(-toStop) + " to stop</div>" +
+        "<div><span>Stops</span>hard " + inr2.format(hard) + " · trailing " + (trail ? inr2.format(trail) : "starts above " + inr2.format(ctSnap(ep * 1.3, ctTk(p.symbol), "c"))) + " · " + ctPct(-toStop) + " to stop</div>" +
         '<div><span>Kite</span><em class="ct-slinfo" data-pos="' + p.id + '">–</em></div>' +
         "</div></td></tr>";
     }).join("") + "</tbody>" : '<tbody><tr><td class="ct-empty">No open positions. New ones are bought at the open the day after a qualifying deal.</td></tr></tbody>';
@@ -5186,7 +5186,7 @@
     // Signals not yet bought: waiting for the next open first, then skipped, newest first within each
     var sigRows = ct.sigs.filter(function (x) { return x.status === "pending"; }).sort(function (a, b) { return (a.status === "pending" ? 0 : 1) - (b.status === "pending" ? 0 : 1) || (a.deal_date < b.deal_date ? 1 : a.deal_date > b.deal_date ? -1 : b.id - a.id); });
     $("ct-sigs").innerHTML = sigRows.length ? head([[""], ["Stock"], ["Fund house"], ["Deal", 1], ["Entry range", 1], ["Qty", 1], ["Live", 1], [""]]) + "<tbody>" + sigRows.map(function (x) {
-      var cmp = x.cmp != null ? Number(x.cmp) : null, lo = cmp ? ctTick(cmp * 0.98) : null, hi = cmp ? ctTick(cmp * 1.02) : null, q3 = cmp ? Math.floor(nextSize / cmp) : 0, k = "s" + x.id, isOpen = ctExpanded.has(k);
+      var cmp = x.cmp != null ? Number(x.cmp) : null, lo = cmp ? ctRange(x).lo : null, hi = cmp ? ctRange(x).hi : null, q3 = cmp ? Math.floor(nextSize / cmp) : 0, k = "s" + x.id, isOpen = ctExpanded.has(k);
       return '<tr class="ct-row' + (isOpen ? " open" : "") + '" data-x="' + k + '" tabindex="0" aria-expanded="' + isOpen + '"><td class="ct-chev"><span>›</span></td><td><b>' + esc(x.symbol) + "</b>" + (Number(x.add_no) > 1 ? ' <span class="imp-tag">add-on ' + x.add_no + "</span>" : "") + '</td><td class="ct-ell" title="' + esc(x.family) + '">' + esc(x.family) + "</td>" +
         '<td class="num">' + ctCr(Number(x.value)) + '</td><td class="num">' + (cmp ? inr2.format(lo) + "–" + inr2.format(hi) : "–") + '</td><td class="num">' + (q3 ? "≈ " + q3 : "–") + "</td>" +
         '<td class="num ct-livecell" data-sig="' + x.id + '">' + (cmp ? '<span class="muted">' + inr2.format(cmp) + "</span>" : "–") + '</td><td><div class="ct-buyslot" data-sig="' + x.id + '"></div></td></tr>' +
@@ -5201,7 +5201,11 @@
     var t1 = ct.famRows.filter(function (f) { return Number(f.tier) === 1; }).map(function (f) { return f.family; }), t2 = ct.famRows.filter(function (f) { return Number(f.tier) !== 1; }).map(function (f) { return f.family; });
     $("ct-fam-list").innerHTML = ct.famRows.length ? "<b>Tier 1 (" + t1.length + "):</b> " + esc(t1.join(", ")) + ".<br><b>Tier 2 (" + t2.length + "):</b> " + esc(t2.join(", ")) + ". The list is refreshed each January." : "";
   }
-  function ctTick(v) { return Math.round(v * 20) / 20; }
+  function ctTick(v, sym) { return ctSnap(v, ctTk(sym), "r"); }
+  // Each stock's own tick size from Kite (0.01 / 0.05 / 0.10 …); 0.05 until it's known
+  function ctTk(sym) { return (sym && kt && kt.ticks && kt.ticks[sym]) || 0.05; }
+  function ctSnap(v, t, how) { var k = t > 0 ? t : 0.05, q = v / k; q = how === "f" ? Math.floor(q + 1e-9) : how === "c" ? Math.ceil(q - 1e-9) : Math.round(q); return Number((q * k).toFixed(2)); }
+  function ctRange(x) { var c = Number(x.cmp), t = ctTk(x.symbol); return { lo: ctSnap(c * 0.98, t, "c"), hi: ctSnap(c * 1.02, t, "f"), t: t }; }
   // Compact rows: click (or Enter/Space) a row to show its details underneath; buttons inside the row don't toggle
   var ctExpanded = new Set();
   function ctToggle(tr) {
@@ -5214,7 +5218,7 @@
 
   // ---------- Kite: connect, live prices, Buy -> GTT ----------
   // The API secret and the day's access token stay on the server (kite edge function); the page only asks it to act.
-  var kt = { st: null, prices: {}, at: null, busy: false, timer: null };
+  var kt = { st: null, prices: {}, ticks: {}, at: null, busy: false, timer: null };
   async function kiteCall(body) {
     var r = await sb.functions.invoke("kite", { body: body });
     if (r.error) { var m = r.error.message; try { var j = await r.error.context.json(); m = j.error || m; } catch (e) { } throw new Error(m); }
@@ -5231,7 +5235,7 @@
         if (sy.changes && sy.changes.length) { toast("From Kite: " + sy.changes.join("; ")); kt.busy = false; await loadCopy(); return; }
       }
       var syms = ctPending().map(function (x) { return x.symbol; }).filter(function (v, i, a) { return a.indexOf(v) === i; });
-      if (syms.length) { var d = await kiteCall({ action: "ltp", symbols: syms }); kt.prices = d.prices || {}; kt.at = new Date(); }
+      if (syms.length) { var d = await kiteCall({ action: "ltp", symbols: syms }); kt.prices = d.prices || {}; Object.assign(kt.ticks, d.ticks || {}); kt.at = new Date(); }
     } catch (e) { kt.err = e.message || String(e); }
     kt.busy = false; kitePaint();
   }
@@ -5251,7 +5255,7 @@
       var p = (ct.pos || []).find(function (y) { return String(y.id) === el.dataset.pos && y.status === "open"; }); if (!p) { el.innerHTML = ""; return; }
       var g = ct.sl && ct.sl[p.id], stop = Number(p.stop), why = !st ? "Checking Kite…" : !st.has_keys ? "Connect Kite first" : !liveK ? "Log in to Kite first" : "";
       // Frozen once placed; unfreezes when the book's stop (hard or trailing, whichever is higher) has changed since
-      var placedAt = g ? Number(g.book_stop != null ? g.book_stop : g.trigger_price) : null, changed = g && Math.abs(ctTick(placedAt) - ctTick(stop)) >= 0.05;
+      var placedAt = g ? Number(g.book_stop != null ? g.book_stop : g.trigger_price) : null, changed = g && Math.abs(placedAt - stop) >= ctTk(p.symbol) - 1e-9;
       var label = !g ? "Place SL" : changed ? "Update SL" : "SL placed";
       var off = !liveK || (g && !changed);
       el.innerHTML = '<button class="primary ct-buy' + (g && !changed ? " frozen" : "") + (changed ? " warn" : "") + '" type="button" data-sl="' + p.id + '"' + (off ? ' disabled title="' + esc(g && !changed ? "Placed on Kite. Unlocks when the book's stop changes." : why) + '"' : ' title="' + (changed ? "Book stop moved from " + inr2.format(placedAt) + " to " + inr2.format(stop) : "Place a stop-loss GTT at " + inr2.format(stop)) + '"') + ">" + label + "</button>";
@@ -5261,7 +5265,7 @@
     // Buy buttons and live prices (row) + GTT details (panel)
     document.querySelectorAll(".ct-buyslot").forEach(function (el) {
       var x = ctPending().find(function (y) { return String(y.id) === el.dataset.sig; }); if (!x) { el.innerHTML = ""; return; }
-      var g = ct.gtt && ct.gtt[x.id], lo = ctTick(Number(x.cmp) * 0.98), hi = ctTick(Number(x.cmp) * 1.02), p = kt.prices[x.symbol];
+      var g = ct.gtt && ct.gtt[x.id], rg = ctRange(x), lo = rg.lo, hi = rg.hi, p = kt.prices[x.symbol];
       var inR = p && p.price >= lo && p.price <= hi, live = st && st.live;
       var lc = document.querySelector('.ct-livecell[data-sig="' + x.id + '"]');
       if (lc) lc.innerHTML = p ? '<span class="' + (inR ? "pos" : "neg") + '" title="' + (inR ? "Inside the entry range" : p.price > hi ? "Above the entry range" : "Below the entry range") + '">' + inr2.format(p.price) + "</span>" : '<span class="muted">' + inr2.format(x.cmp) + "</span>";
@@ -5300,38 +5304,40 @@
   }
   async function openSl(id) {
     var p = (ct.pos || []).find(function (y) { return y.id === id; }); if (!p) return;
-    var d = await kiteCall({ action: "ltp", symbols: [p.symbol] }), lp = (d.prices || {})[p.symbol];
+    var d = await kiteCall({ action: "ltp", symbols: [p.symbol] }), lp = (d.prices || {})[p.symbol]; Object.assign(kt.ticks, d.ticks || {});
     if (!lp) { toast("Couldn't get a live price for " + p.symbol + "."); return; }
-    var stop = ctTick(Number(p.stop)), prev = ct.sl && ct.sl[p.id];
+    var tk = ctTk(p.symbol), stop = ctSnap(Number(p.stop), tk, "f"), prev = ct.sl && ct.sl[p.id];
     kt.cur = { mode: "sl", id: id, sym: p.symbol, ltp: lp.price, prev: prev || null };
     $("gtt-h").textContent = (prev ? "Move the stop-loss GTT on Kite" : "Place a stop-loss GTT on Kite");
-    var ep = Number(p.entry_price), hard = ctTick(ep * 0.8), trailOn = !!p.trail_on, trail = trailOn ? ctTick(Number(p.high_close) * 0.75) : null;
+    var ep = Number(p.entry_price), hard = ctSnap(ep * 0.8, tk, "f"), trailOn = !!p.trail_on, trail = trailOn ? ctSnap(Number(p.high_close) * 0.75, tk, "f") : null;
     $("gtt-top").innerHTML = "<b>" + esc(p.symbol) + "</b> · live " + inr2.format(lp.price) + " (" + esc(lp.src) + ")" + (prev ? " · Kite SL now " + inr2.format(prev.trigger_price) : "") +
-      "<br>Hard stop " + inr2.format(hard) + " (20% below entry) · trailing stop " + (trailOn ? inr2.format(trail) + " (25% below the high close of " + inr2.format(p.high_close) + ")" : "not active yet (starts once a close is 30% above entry, " + inr2.format(ctTick(ep * 1.3)) + ")") +
+      "<br>Hard stop " + inr2.format(hard) + " (20% below entry) · trailing stop " + (trailOn ? inr2.format(trail) + " (25% below the high close of " + inr2.format(p.high_close) + ")" : "not active yet (starts once a close is 30% above entry, " + inr2.format(ctSnap(ep * 1.3, tk, "c")) + ")") + " · tick ₹" + tk +
       "<br>The SL goes at the higher of the two: <b>" + inr2.format(stop) + "</b>.";
-    $("gtt-qty").value = Number(p.qty); $("gtt-trig").value = stop.toFixed(2); $("gtt-lim").value = ctTick(stop * 0.99).toFixed(2);
+    $("gtt-qty").value = Number(p.qty); $("gtt-trig").value = stop.toFixed(2); $("gtt-lim").value = ctSnap(stop * 0.99, tk, "f").toFixed(2);
+    ["gtt-trig", "gtt-lim"].forEach(function (k2) { $(k2).step = tk; });
     ["gtt-trig", "gtt-lim"].forEach(function (k) { $(k).removeAttribute("min"); $(k).removeAttribute("max"); });
     $("gtt-go").textContent = prev ? "Update SL on Kite" : "Place SL on Kite"; $("gtt-go").disabled = false;
     gttSummary(); $("gtt-dlg").showModal();
   }
   function openGtt(id) {
     var x = ctPending().find(function (y) { return y.id === id; }), p = x && kt.prices[x.symbol]; if (!x || !p) return;
-    var lo = ctTick(Number(x.cmp) * 0.98), hi = ctTick(Number(x.cmp) * 1.02), ltp = p.price;
+    var rg = ctRange(x), lo = rg.lo, hi = rg.hi, tk = rg.t, ltp = p.price;
     // Default: trigger just above the live price (Kite needs 0.25% gap), so it fires on the next uptick; never pay above the range top
-    var trig = ctTick(ltp * 1.003); if (trig > hi) trig = ctTick(ltp * 0.997);
+    var trig = ctSnap(ltp * 1.0026, tk, "c"); if (trig > hi) trig = ctSnap(ltp * 0.9974, tk, "f");
     kt.cur = { mode: "buy", id: id, ltp: ltp, lo: lo, hi: hi };
     $("gtt-h").textContent = "Place a GTT buy on Kite"; $("gtt-go").textContent = "Place GTT on Kite";
     var nextSize = Number((ct.cfg || {}).pos_pct || 0.04) * Number(((ct.daily || []).slice(-1)[0] || {}).equity || 200000);
-    $("gtt-top").innerHTML = "<b>" + esc(x.symbol) + "</b> · live " + inr2.format(ltp) + " (" + esc(p.src) + ") · entry range " + inr2.format(lo) + "–" + inr2.format(hi) + " · following " + esc(x.family);
+    $("gtt-top").innerHTML = "<b>" + esc(x.symbol) + "</b> · live " + inr2.format(ltp) + " (" + esc(p.src) + ") · entry range " + inr2.format(lo) + "–" + inr2.format(hi) + " · tick ₹" + tk + " · following " + esc(x.family);
     $("gtt-qty").value = Math.max(1, Math.floor(nextSize / ltp)); $("gtt-trig").value = trig.toFixed(2); $("gtt-lim").value = hi.toFixed(2);
-    ["gtt-trig", "gtt-lim"].forEach(function (k) { $(k).min = lo; $(k).max = hi; });
+    ["gtt-trig", "gtt-lim"].forEach(function (k) { $(k).min = lo; $(k).max = hi; $(k).step = tk; });
     $("gtt-go").disabled = false; gttSummary(); $("gtt-dlg").showModal();
   }
   ["gtt-qty", "gtt-trig", "gtt-lim"].forEach(function (k) { $(k).addEventListener("input", gttSummary); });
   $("gtt-cancel").addEventListener("click", function () { $("gtt-dlg").close(); });
   $("gtt-go").addEventListener("click", async function () {
     var b = this, c = kt.cur; if (!c) return;
-    var tr = Number($("gtt-trig").value), lim = Number($("gtt-lim").value), q = Math.floor(Number($("gtt-qty").value));
+    var tk2 = Number($("gtt-trig").step) || 0.05, tr = ctSnap(Number($("gtt-trig").value), tk2, "r"), lim = ctSnap(Number($("gtt-lim").value), tk2, "r"), q = Math.floor(Number($("gtt-qty").value));
+    $("gtt-trig").value = tr.toFixed(2); $("gtt-lim").value = lim.toFixed(2);
     if (!(q >= 1)) { toast("Quantity must be at least 1 share."); return; }
     if (c.mode === "sl") {
       if (tr > c.ltp * 0.9975) { toast("The trigger must be at least 0.25% below the live price (" + inr2.format(c.ltp) + ")."); return; }
