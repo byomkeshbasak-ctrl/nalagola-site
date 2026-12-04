@@ -1017,7 +1017,7 @@
         <button type="button" class="tab" role="tab" id="tab-cards" aria-controls="pane-cards" data-tab="cards">Credit cards</button>
         <button type="button" class="tab" role="tab" id="tab-homeloan" aria-controls="pane-homeloan" data-tab="homeloan">Home loan</button>
         <button type="button" class="tab" role="tab" id="tab-carloan" aria-controls="pane-carloan" data-tab="carloan">Car loan</button>
-        <button type="button" class="tab" role="tab" id="tab-copy" aria-controls="pane-copy" data-tab="copy">Copy trades</button>
+        <button type="button" class="tab" role="tab" id="tab-copy" aria-controls="pane-copy" data-tab="copy">Institutional flow</button>
       </div>
     </nav>
   </header>
@@ -1711,10 +1711,10 @@
 
     <!-- ===== Copy trades (institutional copy-trading, paper book) ===== -->
     <section class="pane" id="pane-copy" role="tabpanel" aria-labelledby="tab-copy" hidden>
-      <section class="card" aria-label="Copy trading book">
+      <section class="card" aria-label="Institutional flow strategy">
         <div class="head">
           <div>
-            <h2 class="k">Copy trading book <span class="imp-tag" style="vertical-align:2px">Paper</span></h2>
+            <h2 class="k">Institutional Flow Strategy <span class="imp-tag" style="vertical-align:2px">Paper</span></h2>
             <div class="v" id="ct-total">–</div>
             <div class="s" id="ct-total-s"></div>
           </div>
@@ -1762,7 +1762,7 @@
           <summary><h3>Rules this book follows</h3></summary>
           <ul class="ct-rules">
             <li><b>Signal:</b> a BUY in NSE bulk or block deals by any of the 58 qualifying fund houses below (each has 8 or more completed copyable buys on record; names are matched with the same rules as inst.py, so brokers, prop desks and ODI issuers never count), ₹5 Cr or more in a stock on the day, at ₹10 or more a share. If several fund houses buy the same stock on the same day, only the biggest deal makes a signal. Tier is shown for reference and doesn't change the order.</li>
-            <li><b>Entry:</b> only when your order executes on Kite. A signal waits in "Signals not yet bought" with a suggested size of 4% of the book's value; use Buy to place a GTT. Once Kite shows the order complete, the stock moves to Open positions at your real average price and filled quantity. A signal with no GTT drops off after 3 trading days. Positions bought before 4 Dec are the earlier simulated (paper) book.</li>
+            <li><b>Entry:</b> only when your order executes on Kite. A signal waits in "Signals not yet bought" with a suggested size of 4% of the book's value; use Buy to place a GTT. Once Kite shows the order complete, the stock moves to Open positions at your real average price and filled quantity. A signal with no GTT drops off after 3 trading days.</li>
             <li><b>Add-ons:</b> a new qualifying buy in a stock already held opens another 4% position, up to 3 per stock, but only if the stock's last close is above the first open position's entry. Each add-on has its own entry, stop and clock.</li>
             <li><b>Hard stop:</b> 20% below the entry price. If a stock opens below the stop, the exit is at that open.</li>
             <li><b>Day-60 check:</b> on the 60th trading day, exit at the close if it's below the entry price.</li>
@@ -5369,7 +5369,7 @@
     toast(m === "connected" ? "Kite connected for today." : m === "login-cancelled" ? "Kite login was cancelled." : m === "no-keys" ? "Save your Kite Connect keys first." : "Kite login didn't work: " + m.replace(/^login-failed: /, ""));
     history.replaceState(null, "", location.pathname + location.hash);
   })();
-  // Live prices refresh every minute while the Copy trades tab is open in market hours
+  // Live prices refresh every minute while the Institutional flow tab is open in market hours
   setInterval(function () { var pane = $("pane-copy"); if (pane && !pane.hidden && !document.hidden && marketOpenIST() && ctPending().length) kiteRefresh(); }, 60000);
 
   function ctEquityChart(days, start, n0, from) {
