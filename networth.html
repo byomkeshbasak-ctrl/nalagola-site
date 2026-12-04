@@ -330,6 +330,7 @@
   .ct-t.ct-fit th, .ct-t.ct-fit td { white-space: normal; padding-left: 8px; padding-right: 8px; overflow-wrap: anywhere; }
   .ct-t.ct-fit td b, .ct-t.ct-fit .imp-tag { white-space: nowrap; }
   .ct-t.ct-fit td:first-child { min-width: 9em; }
+  .ct-t td small.pos { color: var(--green); } .ct-t td small.neg { color: var(--red); }
   .ct-empty { padding: 22px 0; text-align: center; color: var(--muted); font-size: 0.86rem; }
   .ct-rules { margin: 10px 0 0 18px; font-size: 0.84rem; line-height: 1.6; color: var(--muted); }
   .ct-rules b { color: var(--text); font-weight: 600; }
@@ -1715,7 +1716,7 @@
 
       <section class="card" aria-labelledby="ct-open-h">
         <div class="chart-h"><h3 id="ct-open-h">Open positions</h3><span class="muted" id="ct-open-s"></span></div>
-        <div class="table-wrap" role="region" aria-label="Open positions" tabindex="0"><table id="ct-open" class="ct-t"></table></div>
+        <div class="table-wrap" role="region" aria-label="Open positions" tabindex="0"><table id="ct-open" class="ct-t ct-fit"></table></div>
       </section>
       <section class="card" aria-labelledby="ct-closed-h">
         <div class="chart-h"><h3 id="ct-closed-h">Closed trades</h3><span class="muted" id="ct-closed-s"></span></div>
@@ -5035,12 +5036,12 @@
       sb.from("ct_runs").select("at, ok, detail").order("at", { ascending: false }).limit(1),
       sb.from("ct_signals").select("id, add_no").gt("add_no", 1),
       sb.from("ct_sectors").select("symbol, sector"),
-      sb.from("ct_gtt").select("signal_id, trigger_id, qty, trigger_price, limit_price, created_at").eq("status", "placed")
+      sb.from("ct_gtt").select("kind, signal_id, position_id, trigger_id, qty, trigger_price, limit_price, created_at, updated_at").eq("status", "placed")
     ]);
     ct.busy = false;
     if (q[0].error) { $("ct-total-s").textContent = "Couldn't load the book: " + q[0].error.message; return; }
     ct.cfg = q[0].data; ct.pos = q[1].data || []; ct.daily = q[2].data || []; ct.sigs = q[3].data || []; ct.famRows = (q[4].data || []).filter(function (f, i, all) { return all.findIndex(function (g) { return g.family === f.family; }) === i; }); ct.fams = ct.famRows.map(function (x) { return x.family; }); ct.run = (q[5].data || [])[0] || null; ct.adds = q[6].data || []; ct.sec = {}; (q[7].data || []).forEach(function (x) { ct.sec[x.symbol] = x.sector; });
-    ct.gtt = {}; (q[8].data || []).forEach(function (x) { ct.gtt[x.signal_id] = x; });
+    ct.gtt = {}; ct.sl = {}; (q[8].data || []).forEach(function (x) { if (x.kind === "sl") ct.sl[x.position_id] = x; else ct.gtt[x.signal_id] = x; });
     renderCopy();
     kiteRefresh();
   }
@@ -5132,16 +5133,16 @@
     var sigAdd = {}; (ct.adds || []).forEach(function (x) { sigAdd[x.id] = Number(x.add_no); });
     var sorted = open.slice().sort(function (a, b) { return a.entry_date < b.entry_date ? 1 : -1; });
     $("ct-open-s").textContent = open.length ? "cost " + inr.format(cost) + " · value " + inr.format(inv) : "";
-    $("ct-open").innerHTML = open.length ? head([["Stock"], ["Fund house"], ["Their deal"], ["Our entry"], ["Qty", 1], ["Invested", 1], ["Last close", 1], ["Value", 1], ["P&L", 1], ["Stop", 1], ["To stop", 1], ["Held"]]) + "<tbody>" + sorted.map(function (p) {
-      var q2 = Number(p.qty), ep = Number(p.entry_price), lc = Number(p.last_close), pl = q2 * (lc - ep) - Number(p.cost_in), toStop = lc / Number(p.stop) - 1, day60 = p.days_held < Number(c.day_check || 60);
+    $("ct-open").innerHTML = open.length ? head([["Stock"], ["Fund house"], ["Their deal"], ["Our entry"], ["Qty", 1], ["Last close", 1], ["Value · P&L", 1], ["Stop", 1], ["Kite stop-loss"]]) + "<tbody>" + sorted.map(function (p) {
+      var q2 = Number(p.qty), ep = Number(p.entry_price), lc = Number(p.last_close), pl = q2 * (lc - ep) - Number(p.cost_in), toStop = lc / Number(p.stop) - 1;
       var an = (sigAdd[p.signal_id] || 1) > 1 ? " · add-on " + sigAdd[p.signal_id] : "";
       return '<tr class="' + (toStop < 0.05 ? "near" : "") + '"><td><b>' + esc(p.symbol) + "</b><small>" + esc(p.security || "") + an + "</small></td><td>" + esc(p.family) + "<small>" + esc(p.kinds || "") + " deal</small></td>" +
         "<td>" + inr2.format(p.deal_price) + "<small>" + fmtDate(p.deal_date) + " · " + ctCr(Number(p.deal_value)) + "</small></td>" +
         "<td>" + inr2.format(ep) + "<small>" + fmtDate(p.entry_date) + "</small></td>" +
-        '<td class="num">' + q2 + '</td><td class="num">' + inr.format(q2 * ep) + '</td><td class="num">' + inr2.format(lc) + (p.prev_close ? '<small class="' + (lc >= Number(p.prev_close) ? "pos" : "neg") + '">' + ctPct(lc / Number(p.prev_close) - 1) + " today</small>" : "") + "</td>" +
-        '<td class="num">' + inr.format(q2 * lc) + '</td><td class="num ' + (pl >= 0 ? "pos" : "neg") + '">' + ctSigned(pl) + "<small>" + ctPct(lc / ep - 1) + "</small></td>" +
-        '<td class="num">' + inr2.format(p.stop) + "<small>" + (p.trail_on ? "trailing · high " + inr2.format(p.high_close) : "hard, −20%") + '</small></td><td class="num ' + (toStop < 0.05 ? "neg" : "") + '">' + ctPct(-toStop) + "</td>" +
-        "<td>Day " + p.days_held + "<small>" + (day60 ? "60-day check in " + (Number(c.day_check || 60) - p.days_held) + " days" : "max hold at day " + (c.max_hold || 375)) + "</small></td></tr>";
+        '<td class="num">' + q2 + "<small>" + inr.format(q2 * ep) + '</small></td><td class="num">' + inr2.format(lc) + (p.prev_close ? '<small class="' + (lc >= Number(p.prev_close) ? "pos" : "neg") + '">' + ctPct(lc / Number(p.prev_close) - 1) + " today</small>" : "") + "</td>" +
+        '<td class="num">' + inr.format(q2 * lc) + '<small class="' + (pl >= 0 ? "pos" : "neg") + '">' + ctSigned(pl) + " · " + ctPct(lc / ep - 1) + "</small></td>" +
+        '<td class="num">' + inr2.format(p.stop) + "<small>" + (p.trail_on ? "trailing" : "hard, −20%") + "</small></td>" +
+        '<td><div class="ct-slslot" data-pos="' + p.id + '"></div></td></tr>';
     }).join("") + "</tbody>" : '<tbody><tr><td class="ct-empty">No open positions. New ones are bought at the open the day after a qualifying deal.</td></tr></tbody>';
 
     // Closed trades
@@ -5205,6 +5206,17 @@
       '<p class="muted" style="grid-column:1/-1;margin:0">In your app on developers.kite.trade, set the Redirect URL to <code>' + redirect + "</code>. The secret is kept on the server and never shown again.</p></div>";
     else if (!st.live) bar.innerHTML = '<span><i class="dot"></i>Kite isn\'t logged in today (sessions end at 6 am).</span><button class="ghost" type="button" id="kite-login">Log in to Kite</button><button class="ghost" type="button" id="kite-setup2" title="Change the saved API key and secret">Change keys</button>' + (stamp ? "<span>" + stamp.slice(3) + " from Yahoo</span>" : "");
     else bar.innerHTML = '<span><i class="dot on"></i>Kite connected' + (st.user && st.user.user_id ? " as " + esc(st.user.user_id) : "") + " until 6 am" + stamp + '</span><button class="ghost" type="button" id="kite-ref">Refresh prices</button>';
+    // Stop-loss buttons on open positions
+    var liveK = st && st.live;
+    document.querySelectorAll(".ct-slslot").forEach(function (el) {
+      var p = (ct.pos || []).find(function (y) { return String(y.id) === el.dataset.pos && y.status === "open"; }); if (!p) { el.innerHTML = ""; return; }
+      var g = ct.sl && ct.sl[p.id], stop = Number(p.stop), why = !st ? "Checking Kite…" : !st.has_keys ? "Connect Kite first" : !liveK ? "Log in to Kite first" : "";
+      var dis = liveK ? "" : ' disabled title="' + esc(why) + '"';
+      if (!g) { el.innerHTML = '<button class="primary ct-buy" type="button" data-sl="' + p.id + '"' + dis + ">Place SL</button>"; return; }
+      var behind = Number(g.trigger_price) < ctTick(stop) - 0.001;
+      el.innerHTML = '<span class="imp-tag new">SL ' + inr2.format(g.trigger_price) + "</span><small>" + g.qty + " sh · limit " + inr2.format(g.limit_price) + (g.trigger_id ? " · #" + g.trigger_id : "") + "</small>" +
+        (behind ? '<button class="primary ct-buy" type="button" data-sl="' + p.id + '"' + dis + ">Move to " + inr2.format(stop) + "</button>" : "");
+    });
     // Buy buttons
     document.querySelectorAll(".ct-buyslot").forEach(function (el) {
       var x = ctPending().find(function (y) { return String(y.id) === el.dataset.sig; }); if (!x) { el.innerHTML = ""; return; }
@@ -5218,7 +5230,7 @@
     });
   }
   document.addEventListener("click", async function (e) {
-    var t = e.target.closest("#kite-setup, #kite-setup2, #kite-save, #kite-login, #kite-ref, [data-buy]"); if (!t) return;
+    var t = e.target.closest("#kite-setup, #kite-setup2, #kite-save, #kite-login, #kite-ref, [data-buy], [data-sl]"); if (!t) return;
     if (t.id === "kite-setup2") { kt.st = Object.assign({}, kt.st, { has_keys: false }); kitePaint(); var k0 = $("kite-keys"); if (k0) k0.hidden = false; return; }
     if (t.id === "kite-setup") { $("kite-keys").hidden = !$("kite-keys").hidden; return; }
     if (t.id === "kite-ref") { t.disabled = true; await kiteRefresh(); return; }
@@ -5229,19 +5241,39 @@
       }
       if (t.id === "kite-login") { var u = await kiteCall({ action: "login_url" }); location.href = u.url; return; }
       if (t.dataset.buy) openGtt(Number(t.dataset.buy));
+      if (t.dataset.sl) { t.disabled = true; await openSl(Number(t.dataset.sl)); t.disabled = false; }
     } catch (err) { toast(err.message || String(err)); t.disabled = false; }
   });
   function gttSummary() {
     var q = Math.floor(Number($("gtt-qty").value) || 0), tr = Number($("gtt-trig").value), lim = Number($("gtt-lim").value);
+    if (kt.cur && kt.cur.mode === "sl") {
+      $("gtt-sum").innerHTML = q > 0 && tr > 0 && lim > 0 ? "If " + esc(kt.cur.sym) + " falls to <b>" + inr2.format(tr) + "</b>, Kite will sell <b>" + q + " shares</b> with a limit of " + inr2.format(lim) + " (at least about " + inr.format(q * lim) + "). Delivery (CNC) on NSE, so the shares must be in your Kite demat." +
+        (kt.cur.prev ? " This moves your existing stop-loss GTT (#" + kt.cur.prev.trigger_id + ") instead of adding a second one." : " The GTT stays on Kite until it triggers or you delete it there.") + " It won't follow the trailing stop by itself; use Move when the stop rises." : "Fill in all three boxes.";
+      return;
+    }
     $("gtt-sum").innerHTML = q > 0 && tr > 0 && lim > 0 ? "Kite will buy <b>" + q + " shares</b> at up to <b>" + inr2.format(lim) + "</b> (about " + inr.format(q * lim) + ") once the price " + (tr >= kt.cur.ltp ? "rises" : "falls") + " to " + inr2.format(tr) +
       ". Delivery (CNC), limit order on NSE. The GTT stays on Kite until it triggers or you delete it there. This is a real order on your account, separate from the paper book." : "Fill in all three boxes.";
+  }
+  async function openSl(id) {
+    var p = (ct.pos || []).find(function (y) { return y.id === id; }); if (!p) return;
+    var d = await kiteCall({ action: "ltp", symbols: [p.symbol] }), lp = (d.prices || {})[p.symbol];
+    if (!lp) { toast("Couldn't get a live price for " + p.symbol + "."); return; }
+    var stop = ctTick(Number(p.stop)), prev = ct.sl && ct.sl[p.id];
+    kt.cur = { mode: "sl", id: id, sym: p.symbol, ltp: lp.price, prev: prev || null };
+    $("gtt-h").textContent = (prev ? "Move the stop-loss GTT on Kite" : "Place a stop-loss GTT on Kite");
+    $("gtt-top").innerHTML = "<b>" + esc(p.symbol) + "</b> · live " + inr2.format(lp.price) + " (" + esc(lp.src) + ") · book stop " + inr2.format(stop) + " (" + (p.trail_on ? "trailing" : "hard, −20%") + ")" + (prev ? " · current SL " + inr2.format(prev.trigger_price) : "");
+    $("gtt-qty").value = Number(p.qty); $("gtt-trig").value = stop.toFixed(2); $("gtt-lim").value = ctTick(stop * 0.99).toFixed(2);
+    ["gtt-trig", "gtt-lim"].forEach(function (k) { $(k).removeAttribute("min"); $(k).removeAttribute("max"); });
+    $("gtt-go").textContent = prev ? "Move SL on Kite" : "Place SL on Kite"; $("gtt-go").disabled = false;
+    gttSummary(); $("gtt-dlg").showModal();
   }
   function openGtt(id) {
     var x = ctPending().find(function (y) { return y.id === id; }), p = x && kt.prices[x.symbol]; if (!x || !p) return;
     var lo = ctTick(Number(x.cmp) * 0.98), hi = ctTick(Number(x.cmp) * 1.02), ltp = p.price;
     // Default: trigger just above the live price (Kite needs 0.25% gap), so it fires on the next uptick; never pay above the range top
     var trig = ctTick(ltp * 1.003); if (trig > hi) trig = ctTick(ltp * 0.997);
-    kt.cur = { id: id, ltp: ltp, lo: lo, hi: hi };
+    kt.cur = { mode: "buy", id: id, ltp: ltp, lo: lo, hi: hi };
+    $("gtt-h").textContent = "Place a GTT buy on Kite"; $("gtt-go").textContent = "Place GTT on Kite";
     var nextSize = Number((ct.cfg || {}).pos_pct || 0.04) * Number(((ct.daily || []).slice(-1)[0] || {}).equity || 200000);
     $("gtt-top").innerHTML = "<b>" + esc(x.symbol) + "</b> · live " + inr2.format(ltp) + " (" + esc(p.src) + ") · entry range " + inr2.format(lo) + "–" + inr2.format(hi) + " · following " + esc(x.family);
     $("gtt-qty").value = Math.max(1, Math.floor(nextSize / ltp)); $("gtt-trig").value = trig.toFixed(2); $("gtt-lim").value = hi.toFixed(2);
@@ -5254,6 +5286,17 @@
     var b = this, c = kt.cur; if (!c) return;
     var tr = Number($("gtt-trig").value), lim = Number($("gtt-lim").value), q = Math.floor(Number($("gtt-qty").value));
     if (!(q >= 1)) { toast("Quantity must be at least 1 share."); return; }
+    if (c.mode === "sl") {
+      if (tr > c.ltp * 0.9975) { toast("The trigger must be at least 0.25% below the live price (" + inr2.format(c.ltp) + ")."); return; }
+      if (lim > tr || lim < tr * 0.9) { toast("Keep the limit at or below the trigger, and within 10% of it."); return; }
+      var lbl = b.textContent; b.disabled = true; b.textContent = "Sending…";
+      try {
+        var r2 = await kiteCall({ action: "place_sl", position_id: c.id, qty: q, trigger: tr, limit: lim });
+        $("gtt-dlg").close(); toast((r2.modified ? "Stop-loss moved on Kite" : "Stop-loss GTT placed on Kite") + (r2.trigger_id ? " (#" + r2.trigger_id + ")." : "."));
+        await loadCopy();
+      } catch (err) { toast(err.message || String(err)); }
+      b.disabled = false; b.textContent = lbl; return;
+    }
     if (tr < c.lo || tr > c.hi || lim < c.lo || lim > c.hi) { toast("Trigger and limit price must both be inside the entry range " + inr2.format(c.lo) + "–" + inr2.format(c.hi) + "."); return; }
     b.disabled = true; b.textContent = "Placing…";
     try {
