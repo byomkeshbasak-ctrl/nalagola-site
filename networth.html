@@ -1701,8 +1701,8 @@
         <details class="hl-more" style="margin-top:16px">
           <summary><h3>Rules this book follows</h3></summary>
           <ul class="ct-rules">
-            <li><b>Signal:</b> a BUY by one of the 15 fund houses below in NSE bulk or block deals, ₹5 Cr or more in a stock on the day, at ₹10 or more a share.</li>
-            <li><b>Entry:</b> the next trading day's open. Each position is 4% of the book's value that morning, so sizes grow with profits and shrink with losses. At most 25 open, one per stock, first come first served.</li>
+            <li><b>Signal:</b> a BUY in NSE bulk or block deals by any of the 58 qualifying fund houses below (each has 8 or more completed copyable buys on record), ₹5 Cr or more in a stock on the day, at ₹10 or more a share. If several fund houses buy the same stock on the same day, only one signal is kept: tier 1 first, then the bigger deal.</li>
+            <li><b>Entry:</b> the next trading day's open. Each position is 4% of the book's value that morning, so sizes grow with profits and shrink with losses. At most 25 open, one per stock. When slots are short, tier 1 signals are filled first, then the larger deals. The stop starts working the day after entry.</li>
             <li><b>Hard stop:</b> 20% below the entry price. If a stock opens below the stop, the exit is at that open.</li>
             <li><b>Day-60 check:</b> on the 60th trading day, exit at the close if it's below the entry price.</li>
             <li><b>Trailing stop:</b> once a close is 30% above entry, the stop becomes 25% below the highest close and only moves up.</li>
@@ -4982,7 +4982,7 @@
 
   // ---------- Copy trades: institutional copy-trading paper book ----------
   // The engine (server function "copytrade", 9 am and 8:30 pm) does the trading; this tab only reads and shows it.
-  var ct = { busy: false };
+  var ct = { busy: false, famRows: [] };
   async function loadCopy() {
     if (ct.busy) return; ct.busy = true;
     var q = await Promise.all([
@@ -4990,12 +4990,12 @@
       sb.from("ct_positions").select("*").order("entry_date", { ascending: false }).order("id", { ascending: false }),
       sb.from("ct_daily").select("*").order("d"),
       sb.from("ct_signals").select("*").order("deal_date", { ascending: false }).order("id", { ascending: false }).limit(40),
-      sb.from("ct_families").select("family").order("sort"),
+      sb.from("ct_families").select("family, tier").order("sort"),
       sb.from("ct_runs").select("at, ok, detail").order("at", { ascending: false }).limit(1)
     ]);
     ct.busy = false;
     if (q[0].error) { $("ct-total-s").textContent = "Couldn't load the book: " + q[0].error.message; return; }
-    ct.cfg = q[0].data; ct.pos = q[1].data || []; ct.daily = q[2].data || []; ct.sigs = q[3].data || []; ct.fams = (q[4].data || []).map(function (x) { return x.family; }); ct.run = (q[5].data || [])[0] || null;
+    ct.cfg = q[0].data; ct.pos = q[1].data || []; ct.daily = q[2].data || []; ct.sigs = q[3].data || []; ct.famRows = q[4].data || []; ct.fams = ct.famRows.map(function (x) { return x.family; }); ct.run = (q[5].data || [])[0] || null;
     renderCopy();
   }
   // XIRR on the money actually put into trades: each buy is money out on its entry date, each sale money back
@@ -5127,10 +5127,11 @@
       }
       var cmpTxt = cmp == null ? "–" : inr2.format(cmp) + (p ? '<small class="' + (cmp >= Number(p.entry_price) ? "pos" : "neg") + '">' + ctPct(cmp / Number(p.entry_price) - 1) + " vs entry</small>" : '<small class="' + (cmp >= Number(x.avg_price) ? "pos" : "neg") + '">' + ctPct(cmp / Number(x.avg_price) - 1) + " vs theirs</small>");
       if (p && p.status === "closed") cmpTxt = (x.cmp != null ? inr2.format(x.cmp) : "–") + "<small>sold at " + inr2.format(p.exit_price) + "</small>";
-      return "<tr><td>" + fmtDate(x.deal_date) + "</td><td><b>" + esc(x.symbol) + "</b><small>" + esc(x.security || "") + "</small></td><td>" + esc(x.family) + "<small>" + esc(x.kinds) + '</small></td><td class="num">' + ctCr(Number(x.value)) +
+      return "<tr><td>" + fmtDate(x.deal_date) + "</td><td><b>" + esc(x.symbol) + "</b><small>" + esc(x.security || "") + "</small></td><td>" + esc(x.family) + "<small>" + (x.tier ? "Tier " + x.tier + " · " : "") + esc(x.kinds) + '</small></td><td class="num">' + ctCr(Number(x.value)) +
         '</td><td class="num">' + inr2.format(x.avg_price) + '</td><td class="num">' + ent + '</td><td class="num">' + qty + '</td><td class="num"' + (cmpD ? ' title="NSE close ' + fmtDate(cmpD) + '"' : "") + ">" + cmpTxt + "</td><td>" + (st2[x.status] || esc(x.status)) + (x.note && x.status !== "entered" ? "<small>" + esc(x.note) + "</small>" : "") + "</td></tr>";
     }).join("") + "</tbody>" : '<tbody><tr><td class="ct-empty">No qualifying deals yet. They appear here as the fund houses buy.</td></tr></tbody>';
-    $("ct-fam-list").textContent = ct.fams.length ? "Fund houses followed: " + ct.fams.join(", ") + "." : "";
+    var t1 = ct.famRows.filter(function (f) { return Number(f.tier) === 1; }).map(function (f) { return f.family; }), t2 = ct.famRows.filter(function (f) { return Number(f.tier) !== 1; }).map(function (f) { return f.family; });
+    $("ct-fam-list").innerHTML = ct.famRows.length ? "<b>Tier 1 (" + t1.length + "):</b> " + esc(t1.join(", ")) + ".<br><b>Tier 2 (" + t2.length + "):</b> " + esc(t2.join(", ")) + ". The list is refreshed each January." : "";
   }
   function ctEquityChart(days, start, n0) {
     var box = $("ct-eq");
