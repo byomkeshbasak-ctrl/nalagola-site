@@ -276,6 +276,34 @@
   td small.dc { display: block; font-size: 0.72rem; }
 
   /* ---------- Mutual funds ---------- */
+  #pane-copy .muted { color: var(--muted); font-size: 0.78rem; }
+  .ct-acts { display: flex; gap: 8px; align-items: flex-start; }
+  .ct-gates { margin-top: 12px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  @media (max-width: 860px) { .ct-gates { grid-template-columns: 1fr; } }
+  .ct-gates > div { border: 1px dashed var(--line); border-radius: 12px; padding: 10px 13px; font-size: 0.8rem; color: var(--muted); }
+  .ct-gates b { color: var(--text); font-weight: 600; }
+  .ct-pill { float: right; font-size: 0.7rem; font-weight: 600; padding: 1px 8px; border-radius: 999px; }
+  .ct-pill.ok { background: rgba(127, 207, 154, 0.15); color: var(--green); }
+  .ct-pill.watch { background: rgba(224, 176, 74, 0.15); color: #e9c26a; }
+  .ct-pill.stop { background: rgba(224, 106, 106, 0.15); color: var(--red); }
+  .ct-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 16px 0; }
+  .ct-grid > .card { margin: 0; }
+  .ct-wide { grid-column: 1 / -1; }
+  @media (max-width: 860px) { .ct-grid { grid-template-columns: 1fr; } }
+  .ct-chart svg { width: 100%; height: auto; display: block; }
+  .ct-key { font-size: 0.74rem; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .ct-key i { display: inline-block; width: 12px; height: 2px; margin-left: 8px; }
+  .ct-bars { display: grid; gap: 8px; }
+  .ct-bar { display: grid; grid-template-columns: minmax(110px, 38%) 1fr auto; align-items: center; gap: 10px; font-size: 0.8rem; }
+  .ct-bar .t { height: 10px; background: var(--bg); border-radius: 6px; position: relative; overflow: hidden; }
+  .ct-bar .t span { position: absolute; top: 0; bottom: 0; border-radius: 6px; }
+  .ct-bar .n { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .ct-t th, .ct-t td { white-space: nowrap; font-size: 0.82rem; vertical-align: top; }
+  .ct-t td small { display: block; color: var(--muted); font-size: 0.72rem; margin-top: 2px; }
+  .ct-t .near td { background: rgba(224, 106, 106, 0.06); }
+  .ct-empty { padding: 22px 0; text-align: center; color: var(--muted); font-size: 0.86rem; }
+  .ct-rules { margin: 10px 0 0 18px; font-size: 0.84rem; line-height: 1.6; color: var(--muted); }
+  .ct-rules b { color: var(--text); font-weight: 600; }
   .mf-kpis { margin-top: 14px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
   .mf-kpis > div { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 11px 13px; }
   .mf-kpis .l { font-size: 0.74rem; color: var(--muted); }
@@ -940,6 +968,7 @@
         <button type="button" class="tab" role="tab" id="tab-cards" aria-controls="pane-cards" data-tab="cards">Credit cards</button>
         <button type="button" class="tab" role="tab" id="tab-homeloan" aria-controls="pane-homeloan" data-tab="homeloan">Home loan</button>
         <button type="button" class="tab" role="tab" id="tab-carloan" aria-controls="pane-carloan" data-tab="carloan">Car loan</button>
+        <button type="button" class="tab" role="tab" id="tab-copy" aria-controls="pane-copy" data-tab="copy">Copy trades</button>
       </div>
     </nav>
   </header>
@@ -1628,6 +1657,58 @@
         </details>
         <div class="chart-h" style="margin-top:18px"><h3>Repayment schedule</h3></div>
         <div class="table-wrap" style="margin-top:8px" role="region" aria-label="Car loan repayment schedule"><table id="cl-sched"></table></div>
+      </section>
+    </section>
+
+    <!-- ===== Copy trades (institutional copy-trading, paper book) ===== -->
+    <section class="pane" id="pane-copy" role="tabpanel" aria-labelledby="tab-copy" hidden>
+      <section class="card" aria-label="Copy trading book">
+        <div class="head">
+          <div>
+            <h2 class="k">Copy trading book <span class="imp-tag" style="vertical-align:2px">Paper</span></h2>
+            <div class="v" id="ct-total">–</div>
+            <div class="s" id="ct-total-s"></div>
+          </div>
+          <div class="ct-acts"><button class="ghost" type="button" id="ct-run">Refresh now</button></div>
+        </div>
+        <div class="mf-kpis" id="ct-kpis"></div>
+        <div class="ct-gates" id="ct-gates"></div>
+      </section>
+
+      <div class="ct-grid">
+        <section class="card ct-wide" aria-labelledby="ct-eq-h">
+          <div class="chart-h"><h3 id="ct-eq-h">Book value vs Nifty 500</h3><span class="ct-key"><i style="background:var(--gold)"></i>Book <i style="background:#8fa8e0"></i>Nifty 500, same ₹ start</span></div>
+          <div id="ct-eq" class="ct-chart"></div>
+        </section>
+        <section class="card" aria-labelledby="ct-ex-h"><div class="chart-h"><h3 id="ct-ex-h">How trades ended</h3></div><div id="ct-exits"></div></section>
+        <section class="card" aria-labelledby="ct-fam-h"><div class="chart-h"><h3 id="ct-fam-h">Profit and loss by fund house</h3></div><div id="ct-fams"></div></section>
+      </div>
+
+      <section class="card" aria-labelledby="ct-open-h">
+        <div class="chart-h"><h3 id="ct-open-h">Open positions</h3><span class="muted" id="ct-open-s"></span></div>
+        <div class="table-wrap" role="region" aria-label="Open positions" tabindex="0"><table id="ct-open" class="ct-t"></table></div>
+      </section>
+      <section class="card" aria-labelledby="ct-closed-h">
+        <div class="chart-h"><h3 id="ct-closed-h">Closed trades</h3><span class="muted" id="ct-closed-s"></span></div>
+        <div class="table-wrap" role="region" aria-label="Closed trades" tabindex="0"><table id="ct-closed" class="ct-t"></table></div>
+      </section>
+      <section class="card" aria-labelledby="ct-sig-h">
+        <div class="chart-h"><h3 id="ct-sig-h">Signals from bulk and block deals</h3><span class="muted">latest 40</span></div>
+        <div class="table-wrap" role="region" aria-label="Signals" tabindex="0"><table id="ct-sigs" class="ct-t"></table></div>
+        <details class="hl-more" style="margin-top:16px">
+          <summary><h3>Rules this book follows</h3></summary>
+          <ul class="ct-rules">
+            <li><b>Signal:</b> a BUY by one of the 15 fund houses below in NSE bulk or block deals, ₹5 Cr or more in a stock on the day, at ₹10 or more a share.</li>
+            <li><b>Entry:</b> the next trading day's open. Each position is 4% of the book's value that morning, so sizes grow with profits and shrink with losses. At most 25 open, one per stock, first come first served.</li>
+            <li><b>Hard stop:</b> 20% below the entry price. If a stock opens below the stop, the exit is at that open.</li>
+            <li><b>Day-60 check:</b> on the 60th trading day, exit at the close if it's below the entry price.</li>
+            <li><b>Trailing stop:</b> once a close is 30% above entry, the stop becomes 25% below the highest close and only moves up.</li>
+            <li><b>Max hold:</b> 375 trading days. No profit target. Costs of 0.2% each way are taken off.</li>
+            <li><b>Review:</b> after 25 closed trades or 6 months. Stop if hard stops are more than 30% of exits, or if the average excess return against Nifty 500 is negative after 40 closed trades. No rule changes before the first review.</li>
+            <li><b>Updates:</b> every morning at 9 am (and again at 8:30 pm on weekdays, to catch that day's deal files). Prices are NSE's official close.</li>
+          </ul>
+          <p class="muted" id="ct-fam-list" style="margin-top:8px"></p>
+        </details>
       </section>
     </section>
 
@@ -4896,8 +4977,148 @@
   }
   $("mbm-more").addEventListener("click", function () { mbm.all = !mbm.all; renderMonthly(); });
 
+  // ---------- Copy trades: institutional copy-trading paper book ----------
+  // The engine (server function "copytrade", 9 am and 8:30 pm) does the trading; this tab only reads and shows it.
+  var ct = { busy: false };
+  async function loadCopy() {
+    if (ct.busy) return; ct.busy = true;
+    var q = await Promise.all([
+      sb.from("ct_config").select("*").eq("id", 1).maybeSingle(),
+      sb.from("ct_positions").select("*").order("entry_date", { ascending: false }).order("id", { ascending: false }),
+      sb.from("ct_daily").select("*").order("d"),
+      sb.from("ct_signals").select("*").order("deal_date", { ascending: false }).order("id", { ascending: false }).limit(40),
+      sb.from("ct_families").select("family").order("sort"),
+      sb.from("ct_runs").select("at, ok, detail").order("at", { ascending: false }).limit(1)
+    ]);
+    ct.busy = false;
+    if (q[0].error) { $("ct-total-s").textContent = "Couldn't load the book: " + q[0].error.message; return; }
+    ct.cfg = q[0].data; ct.pos = q[1].data || []; ct.daily = q[2].data || []; ct.sigs = q[3].data || []; ct.fams = (q[4].data || []).map(function (x) { return x.family; }); ct.run = (q[5].data || [])[0] || null;
+    renderCopy();
+  }
+  function ctPct(v, d) { return (v >= 0 ? "+" : "−") + Math.abs(v * 100).toFixed(d == null ? 1 : d) + "%"; }
+  function ctSigned(v) { return (v >= 0 ? "+" : "−") + inr.format(Math.abs(v)); }
+  function ctCr(v) { return "₹" + (v / 1e7).toFixed(v >= 1e9 ? 0 : 1) + " Cr"; }
+  function renderCopy() {
+    var c = ct.cfg || { start_capital: 200000, max_open: 25, pos_pct: 0.04, start_date: "2026-12-04" }, start = Number(c.start_capital);
+    var open = ct.pos.filter(function (p) { return p.status === "open"; }), closed = ct.pos.filter(function (p) { return p.status === "closed"; });
+    var real = closed.reduce(function (a, p) { return a + Number(p.pnl); }, 0);
+    var cash = start + real - open.reduce(function (a, p) { return a + Number(p.qty) * Number(p.entry_price) + Number(p.cost_in); }, 0);
+    var inv = open.reduce(function (a, p) { return a + Number(p.qty) * Number(p.last_close); }, 0), cost = open.reduce(function (a, p) { return a + Number(p.qty) * Number(p.entry_price); }, 0);
+    var unreal = open.reduce(function (a, p) { return a + Number(p.qty) * (Number(p.last_close) - Number(p.entry_price)) - Number(p.cost_in); }, 0);
+    var eq = cash + inv, tot = eq - start, days = ct.daily, last = days[days.length - 1], prev = days[days.length - 2];
+    var n5 = {}; days.forEach(function (x) { if (x.nifty500) n5[x.d] = Number(x.nifty500); });
+    var n0 = days.find(function (x) { return x.nifty500; }), nl = days.slice().reverse().find(function (x) { return x.nifty500; });
+    var nRet = n0 && nl ? Number(nl.nifty500) / Number(n0.nifty500) - 1 : null;
+    var peak = start, dd = 0; days.forEach(function (x) { var e = Number(x.equity); if (e > peak) peak = e; dd = Math.min(dd, e / peak - 1); });
+    var wins = closed.filter(function (p) { return Number(p.pnl) > 0; }).length;
+    // trade-level excess over Nifty 500 for closed trades (where both index closes are on file)
+    closed.forEach(function (p) { var a = n5[p.entry_date], b = n5[p.exit_date]; p._ret = Number(p.exit_price) / Number(p.entry_price) - 1; p._ex = a && b ? p._ret - (b / a - 1) : null; });
+    var exs = closed.filter(function (p) { return p._ex != null; }), avgEx = exs.length ? exs.reduce(function (a, p) { return a + p._ex; }, 0) / exs.length : null;
+
+    $("ct-total").textContent = inr.format(eq);
+    $("ct-total-s").innerHTML = '<span class="' + (tot >= 0 ? "pos" : "neg") + '">' + ctSigned(tot) + " (" + ctPct(tot / start) + ")</span> on " + inr.format(start) + " started " + fmtDate(c.start_date) +
+      (last ? " · prices as of NSE close " + fmtDate(last.d) : " · first update after the next NSE close") + (prev ? ' · <span class="' + (Number(last.equity) >= Number(prev.equity) ? "pos" : "neg") + '">' + ctSigned(Number(last.equity) - Number(prev.equity)) + "</span> on the day" : "");
+    var k = function (l, a, d, cls) { return '<div><div class="l">' + l + '</div><div class="a ' + (cls || "") + '">' + a + '</div><div class="d">' + (d || "") + "</div></div>"; };
+    $("ct-kpis").innerHTML =
+      k("Total profit / loss", ctSigned(tot), ctPct(tot / start) + " on the starting capital", tot >= 0 ? "pos" : "neg") +
+      k("Realised", ctSigned(real), closed.length + " closed trade" + (closed.length === 1 ? "" : "s"), real >= 0 ? "pos" : "neg") +
+      k("Unrealised", ctSigned(unreal), "on " + open.length + " open", unreal >= 0 ? "pos" : "neg") +
+      k("Cash free", inr.format(cash), "next position ≈ " + inr.format(Number(c.pos_pct) * eq)) +
+      k("Open positions", open.length + " / " + c.max_open, "cost " + inr.format(cost) + " · now " + inr.format(inv)) +
+      k("Win rate", closed.length ? Math.round(wins / closed.length * 100) + "%" : "–", closed.length ? wins + " of " + closed.length + " closed in profit" : "no closed trades yet") +
+      k("Max drawdown", dd ? ctPct(dd) : "–", "from the book's highest value", dd < -0.15 ? "neg" : "") +
+      k("Nifty 500 since start", nRet == null ? "–" : ctPct(nRet), nRet == null ? "" : "book " + ctPct(tot / start) + " · " + (tot / start - nRet >= 0 ? "ahead by " : "behind by ") + Math.abs((tot / start - nRet) * 100).toFixed(1) + " pts") +
+      k("Average excess per trade", avgEx == null ? "–" : ctPct(avgEx), "closed trades vs Nifty 500 over the same days", avgEx == null ? "" : avgEx >= 0 ? "pos" : "neg") +
+      k("Last refresh", ct.run ? new Date(ct.run.at).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "numeric", minute: "2-digit" }) : "–", ct.run ? (ct.run.ok ? "ran fine" : "had a problem") : "waiting for the first run", ct.run && !ct.run.ok ? "neg" : "");
+
+    // Review gates from the findings
+    var months = (new Date(todayISO()) - new Date(c.start_date)) / (30.44 * 864e5), hs = closed.filter(function (p) { return p.exit_reason === "Hard stop"; }).length, hsShare = closed.length ? hs / closed.length : 0;
+    var pill = function (cls, t) { return '<span class="ct-pill ' + cls + '">' + t + "</span>"; };
+    var g1 = closed.length >= 25 || months >= 6 ? pill("watch", "Review due") : pill("ok", "Not yet");
+    var g2 = !closed.length ? pill("ok", "–") : hsShare > 0.3 ? pill(closed.length >= 10 ? "stop" : "watch", (closed.length >= 10 ? "Stop" : "Watch")) : pill("ok", "OK");
+    var g3 = avgEx == null ? pill("ok", "–") : avgEx < 0 ? pill(exs.length >= 40 ? "stop" : "watch", exs.length >= 40 ? "Stop" : "Watch") : pill("ok", "OK");
+    $("ct-gates").innerHTML =
+      "<div>" + g1 + "<b>First review</b><br>" + closed.length + " of 25 closed trades · " + Math.max(0, months).toFixed(1) + " of 6 months</div>" +
+      "<div>" + g2 + "<b>Hard stops</b><br>" + hs + " of " + closed.length + " exits (" + Math.round(hsShare * 100) + "%) · stop above 30%</div>" +
+      "<div>" + g3 + "<b>Excess vs Nifty 500</b><br>" + (avgEx == null ? "no closed trades yet" : ctPct(avgEx, 2) + " average over " + exs.length + " trades") + " · stop if negative after 40</div>";
+
+    ctEquityChart(days, start, n0);
+    // How trades ended
+    var reasons = ["Hard stop", "Day-60 check", "Trailing stop", "Max hold"], rc = {};
+    closed.forEach(function (p) { rc[p.exit_reason] = (rc[p.exit_reason] || 0) + 1; });
+    var tot2 = closed.length + open.length, rows = reasons.map(function (r) { return [r, rc[r] || 0]; }).concat([["Still open", open.length]]);
+    var cols = { "Hard stop": "var(--red)", "Day-60 check": "#e0b04a", "Trailing stop": "var(--green)", "Max hold": "#8fa8e0", "Still open": "var(--gold)" };
+    $("ct-exits").innerHTML = tot2 ? '<div class="ct-bars">' + rows.map(function (r) {
+      var w = tot2 ? r[1] / tot2 * 100 : 0;
+      return '<div class="ct-bar"><span>' + r[0] + '</span><span class="t"><span style="left:0;width:' + w.toFixed(1) + "%;background:" + cols[r[0]] + '"></span></span><span class="n">' + r[1] + " · " + Math.round(w) + "%</span></div>";
+    }).join("") + "</div>" : '<div class="ct-empty">No trades yet.</div>';
+    // P&L by fund house (realised + unrealised)
+    var fam = {};
+    ct.pos.forEach(function (p) { var v = p.status === "closed" ? Number(p.pnl) : Number(p.qty) * (Number(p.last_close) - Number(p.entry_price)) - Number(p.cost_in); var f = fam[p.family] || (fam[p.family] = { v: 0, n: 0 }); f.v += v; f.n++; });
+    var fk = Object.keys(fam).sort(function (a, b) { return fam[b].v - fam[a].v; }), mx = Math.max.apply(null, fk.map(function (f) { return Math.abs(fam[f].v); }).concat([1]));
+    $("ct-fams").innerHTML = fk.length ? '<div class="ct-bars">' + fk.map(function (f) {
+      var v = fam[f].v, w = Math.abs(v) / mx * 50;
+      return '<div class="ct-bar"><span>' + esc(f) + ' <small class="muted">· ' + fam[f].n + '</small></span><span class="t"><span style="' + (v >= 0 ? "left:50%" : "right:50%") + ";width:" + w.toFixed(1) + "%;background:" + (v >= 0 ? "var(--green)" : "var(--red)") + '"></span></span><span class="n ' + (v >= 0 ? "pos" : "neg") + '">' + ctSigned(v) + "</span></div>";
+    }).join("") + "</div>" : '<div class="ct-empty">Shows once the first trades are in.</div>';
+
+    // Open positions
+    var head = function (cols2) { return "<thead><tr>" + cols2.map(function (h) { return "<th" + (h[1] ? ' class="num"' : "") + ">" + h[0] + "</th>"; }).join("") + "</tr></thead>"; };
+    var sorted = open.slice().sort(function (a, b) { return a.entry_date < b.entry_date ? 1 : -1; });
+    $("ct-open-s").textContent = open.length ? "cost " + inr.format(cost) + " · value " + inr.format(inv) : "";
+    $("ct-open").innerHTML = open.length ? head([["Stock"], ["Fund house"], ["Their deal"], ["Our entry"], ["Qty", 1], ["Invested", 1], ["Last close", 1], ["Value", 1], ["P&L", 1], ["Stop", 1], ["To stop", 1], ["Held"]]) + "<tbody>" + sorted.map(function (p) {
+      var q2 = Number(p.qty), ep = Number(p.entry_price), lc = Number(p.last_close), pl = q2 * (lc - ep) - Number(p.cost_in), toStop = lc / Number(p.stop) - 1, day60 = p.days_held < Number(c.day_check || 60);
+      return '<tr class="' + (toStop < 0.05 ? "near" : "") + '"><td><b>' + esc(p.symbol) + "</b><small>" + esc(p.security || "") + "</small></td><td>" + esc(p.family) + "<small>" + esc(p.kinds || "") + " deal</small></td>" +
+        "<td>" + inr2.format(p.deal_price) + "<small>" + fmtDate(p.deal_date) + " · " + ctCr(Number(p.deal_value)) + "</small></td>" +
+        "<td>" + inr2.format(ep) + "<small>" + fmtDate(p.entry_date) + "</small></td>" +
+        '<td class="num">' + q2 + '</td><td class="num">' + inr.format(q2 * ep) + '</td><td class="num">' + inr2.format(lc) + (p.prev_close ? '<small class="' + (lc >= Number(p.prev_close) ? "pos" : "neg") + '">' + ctPct(lc / Number(p.prev_close) - 1) + " today</small>" : "") + "</td>" +
+        '<td class="num">' + inr.format(q2 * lc) + '</td><td class="num ' + (pl >= 0 ? "pos" : "neg") + '">' + ctSigned(pl) + "<small>" + ctPct(lc / ep - 1) + "</small></td>" +
+        '<td class="num">' + inr2.format(p.stop) + "<small>" + (p.trail_on ? "trailing · high " + inr2.format(p.high_close) : "hard, −20%") + '</small></td><td class="num ' + (toStop < 0.05 ? "neg" : "") + '">' + ctPct(-toStop) + "</td>" +
+        "<td>Day " + p.days_held + "<small>" + (day60 ? "60-day check in " + (Number(c.day_check || 60) - p.days_held) + " days" : "max hold at day " + (c.max_hold || 375)) + "</small></td></tr>";
+    }).join("") + "</tbody>" : '<tbody><tr><td class="ct-empty">No open positions. New ones are bought at the open the day after a qualifying deal.</td></tr></tbody>';
+
+    // Closed trades
+    var cl2 = closed.slice().sort(function (a, b) { return a.exit_date < b.exit_date ? 1 : -1; });
+    $("ct-closed-s").textContent = closed.length ? "realised " + ctSigned(real) : "";
+    $("ct-closed").innerHTML = closed.length ? head([["Stock"], ["Fund house"], ["Entry"], ["Exit"], ["Qty", 1], ["Days", 1], ["Why it closed"], ["P&L", 1], ["vs Nifty 500", 1]]) + "<tbody>" + cl2.map(function (p) {
+      return "<tr><td><b>" + esc(p.symbol) + "</b><small>" + esc(p.security || "") + "</small></td><td>" + esc(p.family) + "</td><td>" + inr2.format(p.entry_price) + "<small>" + fmtDate(p.entry_date) + "</small></td>" +
+        "<td>" + inr2.format(p.exit_price) + "<small>" + fmtDate(p.exit_date) + '</small></td><td class="num">' + p.qty + '</td><td class="num">' + p.days_held + "</td><td>" + esc(p.exit_reason) + "</td>" +
+        '<td class="num ' + (Number(p.pnl) >= 0 ? "pos" : "neg") + '">' + ctSigned(Number(p.pnl)) + "<small>" + ctPct(p._ret) + '</small></td><td class="num ' + (p._ex == null ? "" : p._ex >= 0 ? "pos" : "neg") + '">' + (p._ex == null ? "–" : ctPct(p._ex)) + "</td></tr>";
+    }).join("") + "</tbody>" : '<tbody><tr><td class="ct-empty">No closed trades yet.</td></tr></tbody>';
+
+    // Signals
+    var st2 = { entered: '<span class="imp-tag new">Bought</span>', skipped: '<span class="imp-tag">Skipped</span>', pending: '<span class="imp-tag nf">Buying at next open</span>' };
+    $("ct-sigs").innerHTML = ct.sigs.length ? head([["Deal date"], ["Stock"], ["Fund house"], ["Deal", 1], ["Their price", 1], ["Status"]]) + "<tbody>" + ct.sigs.map(function (x) {
+      return "<tr><td>" + fmtDate(x.deal_date) + "</td><td><b>" + esc(x.symbol) + "</b><small>" + esc(x.security || "") + "</small></td><td>" + esc(x.family) + "<small>" + esc(x.kinds) + '</small></td><td class="num">' + ctCr(Number(x.value)) +
+        '</td><td class="num">' + inr2.format(x.avg_price) + "</td><td>" + (st2[x.status] || esc(x.status)) + (x.note ? "<small>" + esc(x.note) + "</small>" : "") + "</td></tr>";
+    }).join("") + "</tbody>" : '<tbody><tr><td class="ct-empty">No qualifying deals yet. They appear here as the 15 fund houses buy.</td></tr></tbody>';
+    $("ct-fam-list").textContent = ct.fams.length ? "Fund houses followed: " + ct.fams.join(", ") + "." : "";
+  }
+  function ctEquityChart(days, start, n0) {
+    var box = $("ct-eq");
+    if (days.length < 2) { box.innerHTML = '<div class="ct-empty">The chart starts after two trading days.</div>'; return; }
+    var W = 1100, H = 240, L = 58, R = 16, T = 12, B = 26, iw = W - L - R, ih = H - T - B, n = days.length;
+    var bk = days.map(function (x) { return Number(x.equity); }), nf = days.map(function (x) { return x.nifty500 && n0 ? start * Number(x.nifty500) / Number(n0.nifty500) : null; });
+    var all = bk.concat(nf.filter(function (v) { return v != null; })), mx = Math.max.apply(null, all), mn = Math.min.apply(null, all), pad = Math.max((mx - mn) * 0.12, start * 0.01);
+    var top = mx + pad, bot = mn - pad, X = function (i) { return L + iw * (n === 1 ? 0.5 : i / (n - 1)); }, Y = function (v) { return T + ih * (top - v) / (top - bot); };
+    var g = "";
+    for (var i = 0; i <= 4; i++) { var v = top - (top - bot) * i / 4, y = Y(v); g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y + '" y2="' + y + '" stroke="var(--line)"/><text x="' + (L - 6) + '" y="' + (y + 4) + '" text-anchor="end" font-size="11" fill="var(--muted)">' + inr.format(v) + "</text>"; }
+    var every = Math.max(1, Math.ceil(n / 8)), xl = days.map(function (x, i) { return i % every === 0 && (i === n - 1 || n - 1 - i >= every / 2) || i === n - 1 ? '<text x="' + X(i).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle" font-size="11" fill="var(--muted)">' + fmtDate(x.d).slice(0, 6) + "</text>" : ""; }).join("");
+    var line = function (vals, col, w) { var pts = vals.map(function (v, i) { return v == null ? null : X(i).toFixed(1) + " " + Y(v).toFixed(1); }).filter(Boolean); return pts.length > 1 ? '<path d="M' + pts.join(" L") + '" fill="none" stroke="' + col + '" stroke-width="' + w + '"/>' : ""; };
+    var base = '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(start) + '" y2="' + Y(start) + '" stroke="var(--muted)" stroke-dasharray="3 4"/>';
+    box.innerHTML = '<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Book value against Nifty 500 from the start">' + g + base + line(nf, "#8fa8e0", 1.6) + line(bk, "var(--gold)", 2.2) + xl + "</svg>";
+  }
+  $("ct-run").addEventListener("click", async function () {
+    var b = this; b.disabled = true; b.textContent = "Refreshing…";
+    var r = await sb.functions.invoke("copytrade", { body: {} });
+    b.disabled = false; b.textContent = "Refresh now";
+    if (r.error) { toast("Couldn't refresh: " + r.error.message); return; }
+    var lg = (r.data && r.data.log) || [];
+    toast(lg.filter(function (x) { return /entry|exit|processed|qualifying/.test(x); }).slice(-3).join(" · ") || "Up to date");
+    await loadCopy();
+  });
+
   // ---------- Tabs ----------
-  var TABS = ["dash", "stocks", "mf", "business", "bank", "income", "expenses", "cards", "homeloan", "carloan"];
+  var TABS = ["dash", "stocks", "mf", "business", "bank", "income", "expenses", "cards", "homeloan", "carloan", "copy"];
   var DASH_X = ["epf", "gold", "loans", "insurance", "trading"];
   function showTab(t, push) {
     var pd = $("pane-dash");
@@ -4913,6 +5134,7 @@
     pd.classList.remove("xp-mode");
     if (TABS.indexOf(t) < 0) t = "dash";
     TABS.forEach(function (x) { $("pane-" + x).hidden = x !== t; });
+    if (t === "copy") loadCopy();
     document.querySelectorAll("#tabs .tab").forEach(function (b) { b.setAttribute("aria-selected", b.dataset.tab === t ? "true" : "false"); if (b.dataset.tab === t) b.scrollIntoView({ block: "nearest", inline: "nearest" }); });
     if (push && location.hash !== "#" + t) history.replaceState(null, "", t === "dash" ? location.pathname : "#" + t);
     window.scrollTo(0, 0);
