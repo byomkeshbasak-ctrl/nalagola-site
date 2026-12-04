@@ -5194,7 +5194,8 @@
         "<div><span>Company</span>" + esc(x.security || "") + (ct.sec[x.symbol] ? " · " + esc(ct.sec[x.symbol]) : "") + "</div>" +
         "<div><span>Their deal</span>" + ctCr(Number(x.value)) + " at " + inr2.format(x.avg_price) + " · " + esc(x.kinds) + " deal on " + fmtDate(x.deal_date) + " · tier " + (x.tier || "–") + "</div>" +
         "<div><span>Last close</span>" + (cmp ? inr2.format(cmp) + ' · <span class="' + (cmp >= Number(x.avg_price) ? "pos" : "neg") + '">' + ctPct(cmp / Number(x.avg_price) - 1) + "</span> vs their price" + (x.cmp_date ? " · " + fmtDate(x.cmp_date) : "") : "–") + "</div>" +
-        "<div><span>Suggested size</span>about " + (q3 || "–") + " shares · " + inr.format(nextSize) + " (4% of the book) · drops off after 3 trading days without a GTT</div>" +
+        "<div><span>Suggested size</span>about " + (q3 || "–") + " shares · " + inr.format(nextSize) + " (4% of the book) · drops off after 3 trading days without a GTT" + (x.wait_from && x.wait_from !== x.deal_date ? " (counted from " + fmtDate(x.wait_from) + ")" : "") + "</div>" +
+        (x.note ? "<div><span>Note</span>" + esc(x.note) + "</div>" : "") +
         '<div><span>Kite</span><em class="ct-buyinfo" data-sig="' + x.id + '">–</em></div>' +
         "</div></td></tr>";
     }).join("") + "</tbody>" : '<tbody><tr><td class="ct-empty">Nothing waiting. New signals appear here after each evening\'s deal files, and drop off once they\'re bought.</td></tr></tbody>';
@@ -5205,7 +5206,8 @@
   // Each stock's own tick size from Kite (0.01 / 0.05 / 0.10 …); 0.05 until it's known
   function ctTk(sym) { return (sym && kt && kt.ticks && kt.ticks[sym]) || 0.05; }
   function ctSnap(v, t, how) { var k = t > 0 ? t : 0.05, q = v / k; q = how === "f" ? Math.floor(q + 1e-9) : how === "c" ? Math.ceil(q - 1e-9) : Math.round(q); return Number((q * k).toFixed(2)); }
-  function ctRange(x) { var c = Number(x.cmp), t = ctTk(x.symbol); return { lo: ctSnap(c * 0.98, t, "c"), hi: ctSnap(c * 1.02, t, "f"), t: t }; }
+  // Buy range: fixed when the signal is made (±2% of the deal-day close, or of the book's entry for signals brought back)
+  function ctRange(x) { var t = ctTk(x.symbol), lo = x.range_lo != null ? Number(x.range_lo) : Number(x.cmp) * 0.98, hi = x.range_hi != null ? Number(x.range_hi) : Number(x.cmp) * 1.02; return { lo: ctSnap(lo, t, "c"), hi: ctSnap(hi, t, "f"), t: t }; }
   // Compact rows: click (or Enter/Space) a row to show its details underneath; buttons inside the row don't toggle
   var ctExpanded = new Set();
   function ctToggle(tr) {
