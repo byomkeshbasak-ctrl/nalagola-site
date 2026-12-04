@@ -1701,8 +1701,9 @@
         <details class="hl-more" style="margin-top:16px">
           <summary><h3>Rules this book follows</h3></summary>
           <ul class="ct-rules">
-            <li><b>Signal:</b> a BUY in NSE bulk or block deals by any of the 58 qualifying fund houses below (each has 8 or more completed copyable buys on record; names are matched with the same rules as inst.py, so brokers, prop desks and ODI issuers never count), ₹5 Cr or more in a stock on the day, at ₹10 or more a share. If several fund houses buy the same stock on the same day, only one signal is kept: tier 1 first, then the bigger deal.</li>
-            <li><b>Entry:</b> the next trading day's open. Each position is 4% of the book's value that morning, so sizes grow with profits and shrink with losses. At most 25 open, one per stock. When slots are short, tier 1 signals are filled first, then the larger deals. The stop starts working the day after entry.</li>
+            <li><b>Signal:</b> a BUY in NSE bulk or block deals by any of the 58 qualifying fund houses below (each has 8 or more completed copyable buys on record; names are matched with the same rules as inst.py, so brokers, prop desks and ODI issuers never count), ₹5 Cr or more in a stock on the day, at ₹10 or more a share. If several fund houses buy the same stock on the same day, only the biggest deal makes a signal. Tier is shown for reference and doesn't change the order.</li>
+            <li><b>Entry:</b> the next trading day's open. Each position is 4% of the book's value that morning, so sizes grow with profits and shrink with losses. At most 25 open positions. When slots are short, the larger deals are filled first. The stop starts working the day after entry.</li>
+            <li><b>Add-ons:</b> a new qualifying buy in a stock already held opens another 4% position, up to 3 per stock, but only if the stock's last close is above the first open position's entry. Each add-on has its own entry, stop and clock.</li>
             <li><b>Hard stop:</b> 20% below the entry price. If a stock opens below the stop, the exit is at that open.</li>
             <li><b>Day-60 check:</b> on the 60th trading day, exit at the close if it's below the entry price.</li>
             <li><b>Trailing stop:</b> once a close is 30% above entry, the stop becomes 25% below the highest close and only moves up.</li>
@@ -4991,11 +4992,12 @@
       sb.from("ct_daily").select("*").order("d"),
       sb.from("ct_signals").select("*").order("deal_date", { ascending: false }).order("id", { ascending: false }).limit(40),
       sb.from("ct_families").select("family, tier").eq("qualified", true).order("family"),
-      sb.from("ct_runs").select("at, ok, detail").order("at", { ascending: false }).limit(1)
+      sb.from("ct_runs").select("at, ok, detail").order("at", { ascending: false }).limit(1),
+      sb.from("ct_signals").select("id, add_no").gt("add_no", 1)
     ]);
     ct.busy = false;
     if (q[0].error) { $("ct-total-s").textContent = "Couldn't load the book: " + q[0].error.message; return; }
-    ct.cfg = q[0].data; ct.pos = q[1].data || []; ct.daily = q[2].data || []; ct.sigs = q[3].data || []; ct.famRows = (q[4].data || []).filter(function (f, i, all) { return all.findIndex(function (g) { return g.family === f.family; }) === i; }); ct.fams = ct.famRows.map(function (x) { return x.family; }); ct.run = (q[5].data || [])[0] || null;
+    ct.cfg = q[0].data; ct.pos = q[1].data || []; ct.daily = q[2].data || []; ct.sigs = q[3].data || []; ct.famRows = (q[4].data || []).filter(function (f, i, all) { return all.findIndex(function (g) { return g.family === f.family; }) === i; }); ct.fams = ct.famRows.map(function (x) { return x.family; }); ct.run = (q[5].data || [])[0] || null; ct.adds = q[6].data || [];
     renderCopy();
   }
   // XIRR on the money actually put into trades: each buy is money out on its entry date, each sale money back
@@ -5088,11 +5090,13 @@
 
     // Open positions
     var head = function (cols2) { return "<thead><tr>" + cols2.map(function (h) { return "<th" + (h[1] ? ' class="num"' : "") + ">" + h[0] + "</th>"; }).join("") + "</tr></thead>"; };
+    var sigAdd = {}; (ct.adds || []).forEach(function (x) { sigAdd[x.id] = Number(x.add_no); });
     var sorted = open.slice().sort(function (a, b) { return a.entry_date < b.entry_date ? 1 : -1; });
     $("ct-open-s").textContent = open.length ? "cost " + inr.format(cost) + " · value " + inr.format(inv) : "";
     $("ct-open").innerHTML = open.length ? head([["Stock"], ["Fund house"], ["Their deal"], ["Our entry"], ["Qty", 1], ["Invested", 1], ["Last close", 1], ["Value", 1], ["P&L", 1], ["Stop", 1], ["To stop", 1], ["Held"]]) + "<tbody>" + sorted.map(function (p) {
       var q2 = Number(p.qty), ep = Number(p.entry_price), lc = Number(p.last_close), pl = q2 * (lc - ep) - Number(p.cost_in), toStop = lc / Number(p.stop) - 1, day60 = p.days_held < Number(c.day_check || 60);
-      return '<tr class="' + (toStop < 0.05 ? "near" : "") + '"><td><b>' + esc(p.symbol) + "</b><small>" + esc(p.security || "") + "</small></td><td>" + esc(p.family) + "<small>" + esc(p.kinds || "") + " deal</small></td>" +
+      var an = (sigAdd[p.signal_id] || 1) > 1 ? " · add-on " + sigAdd[p.signal_id] : "";
+      return '<tr class="' + (toStop < 0.05 ? "near" : "") + '"><td><b>' + esc(p.symbol) + "</b><small>" + esc(p.security || "") + an + "</small></td><td>" + esc(p.family) + "<small>" + esc(p.kinds || "") + " deal</small></td>" +
         "<td>" + inr2.format(p.deal_price) + "<small>" + fmtDate(p.deal_date) + " · " + ctCr(Number(p.deal_value)) + "</small></td>" +
         "<td>" + inr2.format(ep) + "<small>" + fmtDate(p.entry_date) + "</small></td>" +
         '<td class="num">' + q2 + '</td><td class="num">' + inr.format(q2 * ep) + '</td><td class="num">' + inr2.format(lc) + (p.prev_close ? '<small class="' + (lc >= Number(p.prev_close) ? "pos" : "neg") + '">' + ctPct(lc / Number(p.prev_close) - 1) + " today</small>" : "") + "</td>" +
@@ -5128,7 +5132,7 @@
       var cmpTxt = cmp == null ? "–" : inr2.format(cmp) + (p ? '<small class="' + (cmp >= Number(p.entry_price) ? "pos" : "neg") + '">' + ctPct(cmp / Number(p.entry_price) - 1) + " vs entry</small>" : '<small class="' + (cmp >= Number(x.avg_price) ? "pos" : "neg") + '">' + ctPct(cmp / Number(x.avg_price) - 1) + " vs theirs</small>");
       if (p && p.status === "closed") cmpTxt = (x.cmp != null ? inr2.format(x.cmp) : "–") + "<small>sold at " + inr2.format(p.exit_price) + "</small>";
       return "<tr><td>" + fmtDate(x.deal_date) + "</td><td><b>" + esc(x.symbol) + "</b><small>" + esc(x.security || "") + "</small></td><td>" + esc(x.family) + "<small>" + (x.tier ? "Tier " + x.tier + " · " : "") + esc(x.kinds) + '</small></td><td class="num">' + ctCr(Number(x.value)) +
-        '</td><td class="num">' + inr2.format(x.avg_price) + '</td><td class="num">' + ent + '</td><td class="num">' + qty + '</td><td class="num"' + (cmpD ? ' title="NSE close ' + fmtDate(cmpD) + '"' : "") + ">" + cmpTxt + "</td><td>" + (st2[x.status] || esc(x.status)) + (x.note && x.status !== "entered" ? "<small>" + esc(x.note) + "</small>" : "") + "</td></tr>";
+        '</td><td class="num">' + inr2.format(x.avg_price) + '</td><td class="num">' + ent + '</td><td class="num">' + qty + '</td><td class="num"' + (cmpD ? ' title="NSE close ' + fmtDate(cmpD) + '"' : "") + ">" + cmpTxt + "</td><td>" + (st2[x.status] || esc(x.status)) + (Number(x.add_no) > 1 ? ' <span class="imp-tag">Add-on ' + x.add_no + " of 3</span>" : "") + (x.note && x.status !== "entered" ? "<small>" + esc(x.note) + "</small>" : "") + "</td></tr>";
     }).join("") + "</tbody>" : '<tbody><tr><td class="ct-empty">No qualifying deals yet. They appear here as the fund houses buy.</td></tr></tbody>';
     var t1 = ct.famRows.filter(function (f) { return Number(f.tier) === 1; }).map(function (f) { return f.family; }), t2 = ct.famRows.filter(function (f) { return Number(f.tier) !== 1; }).map(function (f) { return f.family; });
     $("ct-fam-list").innerHTML = ct.famRows.length ? "<b>Tier 1 (" + t1.length + "):</b> " + esc(t1.join(", ")) + ".<br><b>Tier 2 (" + t2.length + "):</b> " + esc(t2.join(", ")) + ". The list is refreshed each January." : "";
