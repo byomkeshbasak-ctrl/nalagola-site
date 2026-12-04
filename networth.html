@@ -305,6 +305,28 @@
   .ct-t td small { display: block; color: var(--muted); font-size: 0.72rem; margin-top: 2px; }
   .ct-t .near td { background: rgba(224, 106, 106, 0.06); }
   .ct-t.ct-fit { width: 100%; table-layout: auto; }
+  /* Sector donut on the copy tab: bigger ring, legend underneath */
+  #ct-exits .pie-wrap { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 18px; }
+  #ct-exits .pie-wrap svg { width: 250px; height: 250px; }
+  #ct-exits .pie-key { width: 100%; font-size: 0.84rem; gap: 7px; }
+  #ct-exits .pie-key span { white-space: normal; }
+  /* Kite strip, Buy buttons and the GTT dialog */
+  .kite-bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 2px 0 12px; font-size: 0.82rem; color: var(--muted); }
+  .kite-bar .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; background: var(--muted); }
+  .kite-bar .dot.on { background: var(--green); }
+  .kite-keys { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; align-items: end; width: 100%; }
+  .kite-keys input { background: transparent; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  .kite-keys code { font-size: 0.75rem; word-break: break-all; color: var(--text); }
+  .ct-buy { margin-top: 6px; padding: 5px 14px; min-height: 0; border-radius: 8px; font-size: 0.8rem; }
+  .ct-buy[disabled] { opacity: 0.4; cursor: not-allowed; background: transparent; color: var(--muted); border: 1px solid var(--line); }
+  .ct-live { color: var(--text) !important; }
+  dialog.ct-dlg { background: var(--card, #201b1d); color: var(--text); border: 1px solid var(--line-strong, var(--line)); border-radius: 14px; padding: 22px; width: min(440px, 92vw); }
+  dialog.ct-dlg::backdrop { background: rgba(0, 0, 0, 0.6); }
+  dialog.ct-dlg h3 { margin: 0 0 4px; }
+  dialog.ct-dlg .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 14px 0; }
+  dialog.ct-dlg input { background: transparent; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; width: 100%; }
+  dialog.ct-dlg .sum { font-size: 0.82rem; color: var(--muted); line-height: 1.5; }
+  dialog.ct-dlg .actions { display: flex; gap: 8px; margin-top: 16px; }
   .ct-t.ct-fit th, .ct-t.ct-fit td { white-space: normal; padding-left: 8px; padding-right: 8px; overflow-wrap: anywhere; }
   .ct-t.ct-fit td b, .ct-t.ct-fit .imp-tag { white-space: nowrap; }
   .ct-t.ct-fit td:first-child { min-width: 9em; }
@@ -1687,7 +1709,7 @@
           <div class="chart-h"><h3 id="ct-eq-h">Book value vs Nifty 500</h3><span class="ct-key"><i style="background:var(--gold)"></i>Book <i style="background:#8fa8e0"></i>Nifty 500, same ₹ start</span></div>
           <div id="ct-eq" class="ct-chart"></div>
         </section>
-        <section class="card" aria-labelledby="ct-ex-h"><div class="chart-h"><h3 id="ct-ex-h">Open positions by sector</h3><span class="muted">at last close</span></div><div id="ct-exits"></div></section>
+        <section class="card" aria-labelledby="ct-ex-h"><div class="chart-h"><h3 id="ct-ex-h">Open positions by sector</h3></div><div id="ct-exits"></div></section>
         <section class="card" aria-labelledby="ct-fam-h"><div class="chart-h"><h3 id="ct-fam-h">Profit and loss by fund house</h3></div><div id="ct-fams"></div></section>
       </div>
 
@@ -1701,7 +1723,21 @@
       </section>
       <section class="card" aria-labelledby="ct-sig-h">
         <div class="chart-h"><h3 id="ct-sig-h">Signals not yet bought</h3><span class="muted">waiting for the next open, or skipped · latest 40</span></div>
+        <div class="kite-bar" id="kite-bar"></div>
         <div class="table-wrap" role="region" aria-label="Signals not yet bought" tabindex="0"><table id="ct-sigs" class="ct-t ct-fit"></table></div>
+        <dialog class="ct-dlg" id="gtt-dlg" aria-labelledby="gtt-h">
+          <form method="dialog" id="gtt-form">
+            <h3 id="gtt-h">Place a GTT buy on Kite</h3>
+            <div class="sum" id="gtt-top"></div>
+            <div class="grid3">
+              <label>Quantity <input type="number" id="gtt-qty" min="1" step="1" required></label>
+              <label>Trigger ₹ <input type="number" id="gtt-trig" min="0" step="0.05" required></label>
+              <label>Limit price ₹ <input type="number" id="gtt-lim" min="0" step="0.05" required></label>
+            </div>
+            <div class="sum" id="gtt-sum"></div>
+            <div class="actions"><button class="primary" type="button" id="gtt-go">Place GTT on Kite</button><button class="ghost" type="button" id="gtt-cancel">Cancel</button></div>
+          </form>
+        </dialog>
         <details class="hl-more" style="margin-top:16px">
           <summary><h3>Rules this book follows</h3></summary>
           <ul class="ct-rules">
@@ -4998,12 +5034,15 @@
       sb.from("ct_families").select("family, tier").eq("qualified", true).order("family"),
       sb.from("ct_runs").select("at, ok, detail").order("at", { ascending: false }).limit(1),
       sb.from("ct_signals").select("id, add_no").gt("add_no", 1),
-      sb.from("ct_sectors").select("symbol, sector")
+      sb.from("ct_sectors").select("symbol, sector"),
+      sb.from("ct_gtt").select("signal_id, trigger_id, qty, trigger_price, limit_price, created_at").eq("status", "placed")
     ]);
     ct.busy = false;
     if (q[0].error) { $("ct-total-s").textContent = "Couldn't load the book: " + q[0].error.message; return; }
     ct.cfg = q[0].data; ct.pos = q[1].data || []; ct.daily = q[2].data || []; ct.sigs = q[3].data || []; ct.famRows = (q[4].data || []).filter(function (f, i, all) { return all.findIndex(function (g) { return g.family === f.family; }) === i; }); ct.fams = ct.famRows.map(function (x) { return x.family; }); ct.run = (q[5].data || [])[0] || null; ct.adds = q[6].data || []; ct.sec = {}; (q[7].data || []).forEach(function (x) { ct.sec[x.symbol] = x.sector; });
+    ct.gtt = {}; (q[8].data || []).forEach(function (x) { ct.gtt[x.signal_id] = x; });
     renderCopy();
+    kiteRefresh();
   }
   // XIRR on the money actually put into trades: each buy is money out on its entry date, each sale money back
   // on its exit date, and open positions count at the last close.
@@ -5123,7 +5162,7 @@
     $("ct-sigs").innerHTML = sigRows.length ? head([["Stock"], ["Fund house"], ["Deal", 1], ["Our entry", 1], ["Qty", 1], ["CMP", 1], ["Status"]]) + "<tbody>" + sigRows.map(function (x) {
       var cmp = x.cmp != null ? Number(x.cmp) : null, ent = "–", qty = "–", pend = x.status === "pending";
       if (pend && cmp) {
-        ent = inr2.format(cmp * 0.98) + "–" + inr2.format(cmp * 1.02) + "<small>expected at the next open</small>";
+        ent = inr2.format(ctTick(cmp * 0.98)) + "–" + inr2.format(ctTick(cmp * 1.02)) + "<small>expected at the next open</small>";
         var q3 = Math.floor(nextSize / cmp); qty = (q3 ? "≈ " + q3 : "–") + "<small>" + inr.format(nextSize) + "</small>";
       }
       var cmpTxt = cmp == null ? "–" : inr2.format(cmp) + '<small class="' + (cmp >= Number(x.avg_price) ? "pos" : "neg") + '">' + ctPct(cmp / Number(x.avg_price) - 1) + " vs theirs</small>";
@@ -5131,11 +5170,108 @@
         "<td>" + esc(x.family) + "<small>" + (x.tier ? "Tier " + x.tier + " · " : "") + esc(x.kinds) + "</small></td>" +
         '<td class="num">' + ctCr(Number(x.value)) + "<small>at " + inr2.format(x.avg_price) + "</small></td>" +
         '<td class="num">' + ent + '</td><td class="num">' + qty + '</td><td class="num"' + (x.cmp_date ? ' title="NSE close ' + fmtDate(x.cmp_date) + '"' : "") + ">" + cmpTxt + "</td>" +
-        "<td>" + (st2[x.status] || esc(x.status)) + (Number(x.add_no) > 1 ? ' <span class="imp-tag">Add-on ' + x.add_no + " of 3</span>" : "") + (x.note ? "<small>" + esc(x.note) + "</small>" : "") + "</td></tr>";
+        "<td>" + (st2[x.status] || esc(x.status)) + (pend ? '<div class="ct-buyslot" data-sig="' + x.id + '"></div>' : "") + (Number(x.add_no) > 1 ? ' <span class="imp-tag">Add-on ' + x.add_no + " of 3</span>" : "") + (x.note ? "<small>" + esc(x.note) + "</small>" : "") + "</td></tr>";
     }).join("") + "</tbody>" : '<tbody><tr><td class="ct-empty">Nothing waiting. New signals appear here after each evening\'s deal files, and drop off once they\'re bought.</td></tr></tbody>';
     var t1 = ct.famRows.filter(function (f) { return Number(f.tier) === 1; }).map(function (f) { return f.family; }), t2 = ct.famRows.filter(function (f) { return Number(f.tier) !== 1; }).map(function (f) { return f.family; });
     $("ct-fam-list").innerHTML = ct.famRows.length ? "<b>Tier 1 (" + t1.length + "):</b> " + esc(t1.join(", ")) + ".<br><b>Tier 2 (" + t2.length + "):</b> " + esc(t2.join(", ")) + ". The list is refreshed each January." : "";
   }
+  function ctTick(v) { return Math.round(v * 20) / 20; }
+
+  // ---------- Kite: connect, live prices, Buy -> GTT ----------
+  // The API secret and the day's access token stay on the server (kite edge function); the page only asks it to act.
+  var kt = { st: null, prices: {}, at: null, busy: false, timer: null };
+  async function kiteCall(body) {
+    var r = await sb.functions.invoke("kite", { body: body });
+    if (r.error) { var m = r.error.message; try { var j = await r.error.context.json(); m = j.error || m; } catch (e) { } throw new Error(m); }
+    return r.data || {};
+  }
+  function ctPending() { return (ct.sigs || []).filter(function (x) { return x.status === "pending"; }); }
+  async function kiteRefresh() {
+    if (kt.busy) return; kt.busy = true;
+    try {
+      kt.st = await kiteCall({ action: "status" });
+      var syms = ctPending().map(function (x) { return x.symbol; }).filter(function (v, i, a) { return a.indexOf(v) === i; });
+      if (syms.length) { var d = await kiteCall({ action: "ltp", symbols: syms }); kt.prices = d.prices || {}; kt.at = new Date(); }
+    } catch (e) { kt.err = e.message || String(e); }
+    kt.busy = false; kitePaint();
+  }
+  function kitePaint() {
+    var bar = $("kite-bar"); if (!bar) return;
+    var st = kt.st, redirect = "https://kikavlhdhdjeqqygfvbv.supabase.co/functions/v1/kite";
+    var stamp = kt.at ? " · prices " + kt.at.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) : "";
+    if (!st) bar.innerHTML = '<span><i class="dot"></i>' + (kt.err ? "Couldn't reach Kite: " + esc(kt.err) : "Checking Kite…") + "</span>";
+    else if (!st.has_keys) bar.innerHTML = '<span><i class="dot"></i>Kite isn\'t connected. Buy buttons need your Kite Connect app.</span><button class="ghost" type="button" id="kite-setup">Connect Kite</button>' +
+      '<div class="kite-keys" id="kite-keys" hidden><label>Kite Connect API key <input type="text" id="kite-k" autocomplete="off" spellcheck="false"></label><label>API secret <input type="password" id="kite-s" autocomplete="off"></label><button class="primary" type="button" id="kite-save">Save keys</button>' +
+      '<p class="muted" style="grid-column:1/-1;margin:0">In your app on developers.kite.trade, set the Redirect URL to <code>' + redirect + "</code>. The secret is kept on the server and never shown again.</p></div>";
+    else if (!st.live) bar.innerHTML = '<span><i class="dot"></i>Kite isn\'t logged in today (sessions end at 6 am).</span><button class="ghost" type="button" id="kite-login">Log in to Kite</button><button class="ghost" type="button" id="kite-setup2" title="Change the saved API key and secret">Change keys</button>' + (stamp ? "<span>" + stamp.slice(3) + " from Yahoo</span>" : "");
+    else bar.innerHTML = '<span><i class="dot on"></i>Kite connected' + (st.user && st.user.user_id ? " as " + esc(st.user.user_id) : "") + " until 6 am" + stamp + '</span><button class="ghost" type="button" id="kite-ref">Refresh prices</button>';
+    // Buy buttons
+    document.querySelectorAll(".ct-buyslot").forEach(function (el) {
+      var x = ctPending().find(function (y) { return String(y.id) === el.dataset.sig; }); if (!x) { el.innerHTML = ""; return; }
+      var g = ct.gtt && ct.gtt[x.id];
+      if (g) { el.innerHTML = '<span class="imp-tag new">GTT placed</span><small>' + g.qty + " @ up to " + inr2.format(g.limit_price) + " · trigger " + inr2.format(g.trigger_price) + (g.trigger_id ? " · #" + g.trigger_id : "") + "</small>"; return; }
+      var lo = ctTick(Number(x.cmp) * 0.98), hi = ctTick(Number(x.cmp) * 1.02), p = kt.prices[x.symbol];
+      var inR = p && p.price >= lo && p.price <= hi, live = st && st.live;
+      var why = !st ? "Checking Kite…" : !st.has_keys ? "Connect Kite first" : !live ? "Log in to Kite first" : !p ? "No live price yet" : !inR ? "Live price is outside the entry range" : "Place a GTT buy on Kite";
+      el.innerHTML = '<button class="primary ct-buy" type="button" data-buy="' + x.id + '"' + (live && inR ? "" : " disabled") + ' title="' + esc(why) + '">Buy</button>' +
+        (p ? '<small class="' + (inR ? "ct-live" : "neg") + '">Live ' + inr2.format(p.price) + (inR ? " · in range" : p.price > hi ? " · above range" : " · below range") + "</small>" : "");
+    });
+  }
+  document.addEventListener("click", async function (e) {
+    var t = e.target.closest("#kite-setup, #kite-setup2, #kite-save, #kite-login, #kite-ref, [data-buy]"); if (!t) return;
+    if (t.id === "kite-setup2") { kt.st = Object.assign({}, kt.st, { has_keys: false }); kitePaint(); var k0 = $("kite-keys"); if (k0) k0.hidden = false; return; }
+    if (t.id === "kite-setup") { $("kite-keys").hidden = !$("kite-keys").hidden; return; }
+    if (t.id === "kite-ref") { t.disabled = true; await kiteRefresh(); return; }
+    try {
+      if (t.id === "kite-save") {
+        t.disabled = true; await kiteCall({ action: "save_keys", api_key: $("kite-k").value, api_secret: $("kite-s").value });
+        toast("Kite keys saved. Now log in to Kite for today."); await kiteRefresh(); return;
+      }
+      if (t.id === "kite-login") { var u = await kiteCall({ action: "login_url" }); location.href = u.url; return; }
+      if (t.dataset.buy) openGtt(Number(t.dataset.buy));
+    } catch (err) { toast(err.message || String(err)); t.disabled = false; }
+  });
+  function gttSummary() {
+    var q = Math.floor(Number($("gtt-qty").value) || 0), tr = Number($("gtt-trig").value), lim = Number($("gtt-lim").value);
+    $("gtt-sum").innerHTML = q > 0 && tr > 0 && lim > 0 ? "Kite will buy <b>" + q + " shares</b> at up to <b>" + inr2.format(lim) + "</b> (about " + inr.format(q * lim) + ") once the price " + (tr >= kt.cur.ltp ? "rises" : "falls") + " to " + inr2.format(tr) +
+      ". Delivery (CNC), limit order on NSE. The GTT stays on Kite until it triggers or you delete it there. This is a real order on your account, separate from the paper book." : "Fill in all three boxes.";
+  }
+  function openGtt(id) {
+    var x = ctPending().find(function (y) { return y.id === id; }), p = x && kt.prices[x.symbol]; if (!x || !p) return;
+    var lo = ctTick(Number(x.cmp) * 0.98), hi = ctTick(Number(x.cmp) * 1.02), ltp = p.price;
+    // Default: trigger just above the live price (Kite needs 0.25% gap), so it fires on the next uptick; never pay above the range top
+    var trig = ctTick(ltp * 1.003); if (trig > hi) trig = ctTick(ltp * 0.997);
+    kt.cur = { id: id, ltp: ltp, lo: lo, hi: hi };
+    var nextSize = Number((ct.cfg || {}).pos_pct || 0.04) * Number(((ct.daily || []).slice(-1)[0] || {}).equity || 200000);
+    $("gtt-top").innerHTML = "<b>" + esc(x.symbol) + "</b> · live " + inr2.format(ltp) + " (" + esc(p.src) + ") · entry range " + inr2.format(lo) + "–" + inr2.format(hi) + " · following " + esc(x.family);
+    $("gtt-qty").value = Math.max(1, Math.floor(nextSize / ltp)); $("gtt-trig").value = trig.toFixed(2); $("gtt-lim").value = hi.toFixed(2);
+    ["gtt-trig", "gtt-lim"].forEach(function (k) { $(k).min = lo; $(k).max = hi; });
+    $("gtt-go").disabled = false; gttSummary(); $("gtt-dlg").showModal();
+  }
+  ["gtt-qty", "gtt-trig", "gtt-lim"].forEach(function (k) { $(k).addEventListener("input", gttSummary); });
+  $("gtt-cancel").addEventListener("click", function () { $("gtt-dlg").close(); });
+  $("gtt-go").addEventListener("click", async function () {
+    var b = this, c = kt.cur; if (!c) return;
+    var tr = Number($("gtt-trig").value), lim = Number($("gtt-lim").value), q = Math.floor(Number($("gtt-qty").value));
+    if (!(q >= 1)) { toast("Quantity must be at least 1 share."); return; }
+    if (tr < c.lo || tr > c.hi || lim < c.lo || lim > c.hi) { toast("Trigger and limit price must both be inside the entry range " + inr2.format(c.lo) + "–" + inr2.format(c.hi) + "."); return; }
+    b.disabled = true; b.textContent = "Placing…";
+    try {
+      var d = await kiteCall({ action: "place_gtt", signal_id: c.id, qty: q, trigger: tr, limit: lim });
+      $("gtt-dlg").close(); toast("GTT placed on Kite" + (d.trigger_id ? " (trigger #" + d.trigger_id + ")" : "") + ".");
+      await loadCopy();
+    } catch (err) { toast(err.message || String(err)); }
+    b.disabled = false; b.textContent = "Place GTT on Kite";
+  });
+  // Back from the Zerodha login page
+  (function () {
+    var m = new URLSearchParams(location.search).get("kite"); if (!m) return;
+    toast(m === "connected" ? "Kite connected for today." : m === "login-cancelled" ? "Kite login was cancelled." : m === "no-keys" ? "Save your Kite Connect keys first." : "Kite login didn't work: " + m.replace(/^login-failed: /, ""));
+    history.replaceState(null, "", location.pathname + location.hash);
+  })();
+  // Live prices refresh every minute while the Copy trades tab is open in market hours
+  setInterval(function () { var pane = $("pane-copy"); if (pane && !pane.hidden && !document.hidden && marketOpenIST() && ctPending().length) kiteRefresh(); }, 60000);
+
   function ctEquityChart(days, start, n0) {
     var box = $("ct-eq");
     if (days.length < 2) { box.innerHTML = '<div class="ct-empty">The chart starts after two trading days.</div>'; return; }
