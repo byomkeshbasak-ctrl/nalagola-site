@@ -318,6 +318,7 @@
   .kite-keys input { background: transparent; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
   .kite-keys code { font-size: 0.75rem; word-break: break-all; color: var(--text); }
   .ct-buy { margin-top: 6px; padding: 5px 14px; min-height: 0; border-radius: 8px; font-size: 0.8rem; }
+  .ct-buy.frozen[disabled] { opacity: 1; color: var(--green); border-color: rgba(127, 207, 154, 0.45); }
   .ct-buy[disabled] { opacity: 0.4; cursor: not-allowed; background: transparent; color: var(--muted); border: 1px solid var(--line); }
   .ct-live { color: var(--text) !important; }
   dialog.ct-dlg { background: var(--card, #201b1d); color: var(--text); border: 1px solid var(--line-strong, var(--line)); border-radius: 14px; padding: 22px; width: min(440px, 92vw); }
@@ -5036,7 +5037,7 @@
       sb.from("ct_runs").select("at, ok, detail").order("at", { ascending: false }).limit(1),
       sb.from("ct_signals").select("id, add_no").gt("add_no", 1),
       sb.from("ct_sectors").select("symbol, sector"),
-      sb.from("ct_gtt").select("kind, signal_id, position_id, trigger_id, qty, trigger_price, limit_price, created_at, updated_at").eq("status", "placed")
+      sb.from("ct_gtt").select("kind, signal_id, position_id, trigger_id, qty, trigger_price, limit_price, book_stop, created_at, updated_at").eq("status", "placed")
     ]);
     ct.busy = false;
     if (q[0].error) { $("ct-total-s").textContent = "Couldn't load the book: " + q[0].error.message; return; }
@@ -5211,11 +5212,13 @@
     document.querySelectorAll(".ct-slslot").forEach(function (el) {
       var p = (ct.pos || []).find(function (y) { return String(y.id) === el.dataset.pos && y.status === "open"; }); if (!p) { el.innerHTML = ""; return; }
       var g = ct.sl && ct.sl[p.id], stop = Number(p.stop), why = !st ? "Checking Kite…" : !st.has_keys ? "Connect Kite first" : !liveK ? "Log in to Kite first" : "";
-      var dis = liveK ? "" : ' disabled title="' + esc(why) + '"';
-      if (!g) { el.innerHTML = '<button class="primary ct-buy" type="button" data-sl="' + p.id + '"' + dis + ">Place SL</button>"; return; }
-      var behind = Number(g.trigger_price) < ctTick(stop) - 0.001;
-      el.innerHTML = '<span class="imp-tag new">SL ' + inr2.format(g.trigger_price) + "</span><small>" + g.qty + " sh · limit " + inr2.format(g.limit_price) + (g.trigger_id ? " · #" + g.trigger_id : "") + "</small>" +
-        (behind ? '<button class="primary ct-buy" type="button" data-sl="' + p.id + '"' + dis + ">Move to " + inr2.format(stop) + "</button>" : "");
+      // Frozen once placed; unfreezes when the book's stop (hard or trailing, whichever is higher) has changed since
+      var placedAt = g ? Number(g.book_stop != null ? g.book_stop : g.trigger_price) : null, changed = g && Math.abs(ctTick(placedAt) - ctTick(stop)) >= 0.05;
+      var label = !g ? "Place SL" : changed ? "Update SL to " + inr2.format(stop) : "SL placed";
+      var off = !liveK || (g && !changed);
+      el.innerHTML = '<button class="primary ct-buy' + (g && !changed ? " frozen" : "") + '" type="button" data-sl="' + p.id + '"' + (off ? ' disabled title="' + esc(g && !changed ? "Placed on Kite. Unlocks when the book's stop changes." : why) + '"' : "") + ">" + label + "</button>" +
+        (g ? "<small>Kite SL " + inr2.format(g.trigger_price) + " · " + g.qty + " sh · limit " + inr2.format(g.limit_price) + (g.trigger_id ? " · #" + g.trigger_id : "") + "</small>" +
+          (changed ? '<small class="neg">Book stop moved from ' + inr2.format(placedAt) + "</small>" : "") : "");
     });
     // Buy buttons
     document.querySelectorAll(".ct-buyslot").forEach(function (el) {
@@ -5248,7 +5251,7 @@
     var q = Math.floor(Number($("gtt-qty").value) || 0), tr = Number($("gtt-trig").value), lim = Number($("gtt-lim").value);
     if (kt.cur && kt.cur.mode === "sl") {
       $("gtt-sum").innerHTML = q > 0 && tr > 0 && lim > 0 ? "If " + esc(kt.cur.sym) + " falls to <b>" + inr2.format(tr) + "</b>, Kite will sell <b>" + q + " shares</b> with a limit of " + inr2.format(lim) + " (at least about " + inr.format(q * lim) + "). Delivery (CNC) on NSE, so the shares must be in your Kite demat." +
-        (kt.cur.prev ? " This moves your existing stop-loss GTT (#" + kt.cur.prev.trigger_id + ") instead of adding a second one." : " The GTT stays on Kite until it triggers or you delete it there.") + " It won't follow the trailing stop by itself; use Move when the stop rises." : "Fill in all three boxes.";
+        (kt.cur.prev ? " This updates your existing stop-loss GTT (#" + kt.cur.prev.trigger_id + "). If you've already deleted it in Kite, a new one is placed instead." : " The GTT stays on Kite until it triggers or you delete it there.") + " Kite can't trail a GTT, so when the trailing stop rises this button unlocks for you to update it." : "Fill in all three boxes.";
       return;
     }
     $("gtt-sum").innerHTML = q > 0 && tr > 0 && lim > 0 ? "Kite will buy <b>" + q + " shares</b> at up to <b>" + inr2.format(lim) + "</b> (about " + inr.format(q * lim) + ") once the price " + (tr >= kt.cur.ltp ? "rises" : "falls") + " to " + inr2.format(tr) +
@@ -5261,10 +5264,13 @@
     var stop = ctTick(Number(p.stop)), prev = ct.sl && ct.sl[p.id];
     kt.cur = { mode: "sl", id: id, sym: p.symbol, ltp: lp.price, prev: prev || null };
     $("gtt-h").textContent = (prev ? "Move the stop-loss GTT on Kite" : "Place a stop-loss GTT on Kite");
-    $("gtt-top").innerHTML = "<b>" + esc(p.symbol) + "</b> · live " + inr2.format(lp.price) + " (" + esc(lp.src) + ") · book stop " + inr2.format(stop) + " (" + (p.trail_on ? "trailing" : "hard, −20%") + ")" + (prev ? " · current SL " + inr2.format(prev.trigger_price) : "");
+    var ep = Number(p.entry_price), hard = ctTick(ep * 0.8), trailOn = !!p.trail_on, trail = trailOn ? ctTick(Number(p.high_close) * 0.75) : null;
+    $("gtt-top").innerHTML = "<b>" + esc(p.symbol) + "</b> · live " + inr2.format(lp.price) + " (" + esc(lp.src) + ")" + (prev ? " · Kite SL now " + inr2.format(prev.trigger_price) : "") +
+      "<br>Hard stop " + inr2.format(hard) + " (20% below entry) · trailing stop " + (trailOn ? inr2.format(trail) + " (25% below the high close of " + inr2.format(p.high_close) + ")" : "not active yet (starts once a close is 30% above entry, " + inr2.format(ctTick(ep * 1.3)) + ")") +
+      "<br>The SL goes at the higher of the two: <b>" + inr2.format(stop) + "</b>.";
     $("gtt-qty").value = Number(p.qty); $("gtt-trig").value = stop.toFixed(2); $("gtt-lim").value = ctTick(stop * 0.99).toFixed(2);
     ["gtt-trig", "gtt-lim"].forEach(function (k) { $(k).removeAttribute("min"); $(k).removeAttribute("max"); });
-    $("gtt-go").textContent = prev ? "Move SL on Kite" : "Place SL on Kite"; $("gtt-go").disabled = false;
+    $("gtt-go").textContent = prev ? "Update SL on Kite" : "Place SL on Kite"; $("gtt-go").disabled = false;
     gttSummary(); $("gtt-dlg").showModal();
   }
   function openGtt(id) {
