@@ -304,6 +304,10 @@
   .ct-t th, .ct-t td { white-space: nowrap; font-size: 0.82rem; vertical-align: top; }
   .ct-t td small { display: block; color: var(--muted); font-size: 0.72rem; margin-top: 2px; }
   .ct-t .near td { background: rgba(224, 106, 106, 0.06); }
+  .ct-t.ct-fit { width: 100%; table-layout: auto; }
+  .ct-t.ct-fit th, .ct-t.ct-fit td { white-space: normal; padding-left: 8px; padding-right: 8px; overflow-wrap: anywhere; }
+  .ct-t.ct-fit td b, .ct-t.ct-fit .imp-tag { white-space: nowrap; }
+  .ct-t.ct-fit td:first-child { min-width: 9em; }
   .ct-empty { padding: 22px 0; text-align: center; color: var(--muted); font-size: 0.86rem; }
   .ct-rules { margin: 10px 0 0 18px; font-size: 0.84rem; line-height: 1.6; color: var(--muted); }
   .ct-rules b { color: var(--text); font-weight: 600; }
@@ -1683,7 +1687,7 @@
           <div class="chart-h"><h3 id="ct-eq-h">Book value vs Nifty 500</h3><span class="ct-key"><i style="background:var(--gold)"></i>Book <i style="background:#8fa8e0"></i>Nifty 500, same ₹ start</span></div>
           <div id="ct-eq" class="ct-chart"></div>
         </section>
-        <section class="card" aria-labelledby="ct-ex-h"><div class="chart-h"><h3 id="ct-ex-h">How trades ended</h3></div><div id="ct-exits"></div></section>
+        <section class="card" aria-labelledby="ct-ex-h"><div class="chart-h"><h3 id="ct-ex-h">Open positions by sector</h3><span class="muted">at last close</span></div><div id="ct-exits"></div></section>
         <section class="card" aria-labelledby="ct-fam-h"><div class="chart-h"><h3 id="ct-fam-h">Profit and loss by fund house</h3></div><div id="ct-fams"></div></section>
       </div>
 
@@ -1696,8 +1700,8 @@
         <div class="table-wrap" role="region" aria-label="Closed trades" tabindex="0"><table id="ct-closed" class="ct-t"></table></div>
       </section>
       <section class="card" aria-labelledby="ct-sig-h">
-        <div class="chart-h"><h3 id="ct-sig-h">Signals from bulk and block deals</h3><span class="muted">latest 40</span></div>
-        <div class="table-wrap" role="region" aria-label="Signals" tabindex="0"><table id="ct-sigs" class="ct-t"></table></div>
+        <div class="chart-h"><h3 id="ct-sig-h">Signals not yet bought</h3><span class="muted">waiting for the next open, or skipped · latest 40</span></div>
+        <div class="table-wrap" role="region" aria-label="Signals not yet bought" tabindex="0"><table id="ct-sigs" class="ct-t ct-fit"></table></div>
         <details class="hl-more" style="margin-top:16px">
           <summary><h3>Rules this book follows</h3></summary>
           <ul class="ct-rules">
@@ -4983,21 +4987,22 @@
 
   // ---------- Copy trades: institutional copy-trading paper book ----------
   // The engine (server function "copytrade", 9 am and 8:30 pm) does the trading; this tab only reads and shows it.
-  var ct = { busy: false, famRows: [] };
+  var ct = { busy: false, famRows: [], sec: {} };
   async function loadCopy() {
     if (ct.busy) return; ct.busy = true;
     var q = await Promise.all([
       sb.from("ct_config").select("*").eq("id", 1).maybeSingle(),
       sb.from("ct_positions").select("*").order("entry_date", { ascending: false }).order("id", { ascending: false }),
       sb.from("ct_daily").select("*").order("d"),
-      sb.from("ct_signals").select("*").order("deal_date", { ascending: false }).order("id", { ascending: false }).limit(40),
+      sb.from("ct_signals").select("*").neq("status", "entered").order("deal_date", { ascending: false }).order("id", { ascending: false }).limit(40),
       sb.from("ct_families").select("family, tier").eq("qualified", true).order("family"),
       sb.from("ct_runs").select("at, ok, detail").order("at", { ascending: false }).limit(1),
-      sb.from("ct_signals").select("id, add_no").gt("add_no", 1)
+      sb.from("ct_signals").select("id, add_no").gt("add_no", 1),
+      sb.from("ct_sectors").select("symbol, sector")
     ]);
     ct.busy = false;
     if (q[0].error) { $("ct-total-s").textContent = "Couldn't load the book: " + q[0].error.message; return; }
-    ct.cfg = q[0].data; ct.pos = q[1].data || []; ct.daily = q[2].data || []; ct.sigs = q[3].data || []; ct.famRows = (q[4].data || []).filter(function (f, i, all) { return all.findIndex(function (g) { return g.family === f.family; }) === i; }); ct.fams = ct.famRows.map(function (x) { return x.family; }); ct.run = (q[5].data || [])[0] || null; ct.adds = q[6].data || [];
+    ct.cfg = q[0].data; ct.pos = q[1].data || []; ct.daily = q[2].data || []; ct.sigs = q[3].data || []; ct.famRows = (q[4].data || []).filter(function (f, i, all) { return all.findIndex(function (g) { return g.family === f.family; }) === i; }); ct.fams = ct.famRows.map(function (x) { return x.family; }); ct.run = (q[5].data || [])[0] || null; ct.adds = q[6].data || []; ct.sec = {}; (q[7].data || []).forEach(function (x) { ct.sec[x.symbol] = x.sector; });
     renderCopy();
   }
   // XIRR on the money actually put into trades: each buy is money out on its entry date, each sale money back
@@ -5070,15 +5075,10 @@
       "<div>" + g3 + "<b>Excess vs Nifty 500</b><br>" + (avgEx == null ? "no closed trades yet" : ctPct(avgEx, 2) + " average over " + exs.length + " trades") + " · stop if negative after 40</div>";
 
     ctEquityChart(days, start, n0);
-    // How trades ended
-    var reasons = ["Hard stop", "Day-60 check", "Trailing stop", "Max hold"], rc = {};
-    closed.forEach(function (p) { rc[p.exit_reason] = (rc[p.exit_reason] || 0) + 1; });
-    var tot2 = closed.length + open.length, rows = reasons.map(function (r) { return [r, rc[r] || 0]; }).concat([["Still open", open.length]]);
-    var cols = { "Hard stop": "var(--red)", "Day-60 check": "#e0b04a", "Trailing stop": "var(--green)", "Max hold": "#8fa8e0", "Still open": "var(--gold)" };
-    $("ct-exits").innerHTML = tot2 ? '<div class="ct-bars">' + rows.map(function (r) {
-      var w = tot2 ? r[1] / tot2 * 100 : 0;
-      return '<div class="ct-bar"><span>' + r[0] + '</span><span class="t"><span style="left:0;width:' + w.toFixed(1) + "%;background:" + cols[r[0]] + '"></span></span><span class="n">' + r[1] + " · " + Math.round(w) + "%</span></div>";
-    }).join("") + "</div>" : '<div class="ct-empty">No trades yet.</div>';
+    // Open positions by sector, at the last close
+    var secV = {}; open.forEach(function (p) { var k3 = ct.sec[p.symbol] || "Unclassified"; secV[k3] = (secV[k3] || 0) + Number(p.qty) * Number(p.last_close); });
+    var secN = Object.keys(secV).length;
+    donut("ct-exits", Object.keys(secV).map(function (k3) { return { l: k3, v: secV[k3] }; }), [inr.format(inv).replace("₹", "₹ "), secN + (secN === 1 ? " sector" : " sectors")]);
     // P&L by fund house (realised + unrealised)
     var fam = {};
     ct.pos.forEach(function (p) { var v = p.status === "closed" ? Number(p.pnl) : Number(p.qty) * (Number(p.last_close) - Number(p.entry_price)) - Number(p.cost_in); var f = fam[p.family] || (fam[p.family] = { v: 0, n: 0 }); f.v += v; f.n++; });
@@ -5117,23 +5117,22 @@
     // Signals
     var st2 = { entered: '<span class="imp-tag new">Bought</span>', skipped: '<span class="imp-tag">Skipped</span>', pending: '<span class="imp-tag nf">Buying at next open</span>' };
     // Our side of each signal: the fill and that day's range once bought; before that, the expected range and size
-    var posById = {}; ct.pos.forEach(function (p) { posById[p.id] = p; });
     var nextSize = Number(c.pos_pct) * eq;
-    $("ct-sigs").innerHTML = ct.sigs.length ? head([["Deal date"], ["Stock"], ["Fund house"], ["Deal", 1], ["Their price", 1], ["Our entry", 1], ["Qty", 1], ["CMP", 1], ["Status"]]) + "<tbody>" + ct.sigs.map(function (x) {
-      var p = posById[x.position_id], cmp = p && p.status === "open" ? Number(p.last_close) : x.cmp != null ? Number(x.cmp) : null, cmpD = p && p.status === "open" ? p.last_date : x.cmp_date;
-      var lo = x.entry_lo != null ? Number(x.entry_lo) : null, hi = x.entry_hi != null ? Number(x.entry_hi) : null, ent = "–", qty = "–";
-      if (p) {
-        ent = inr2.format(p.entry_price) + "<small>" + (lo != null ? "day range " + inr2.format(lo) + "–" + inr2.format(hi) : fmtDate(p.entry_date)) + "</small>";
-        qty = p.qty + "<small>" + inr.format(Number(p.qty) * Number(p.entry_price)) + "</small>";
-      } else if (x.status === "pending" && cmp) {
-        ent = inr2.format(cmp * 0.98) + "–" + inr2.format(cmp * 1.02) + "<small>expected, next open</small>";
-        var eq2 = Math.floor(nextSize / cmp); qty = (eq2 ? "≈ " + eq2 : "–") + "<small>" + inr.format(nextSize) + " position</small>";
+    // Signals not yet bought: waiting for the next open first, then skipped, newest first within each
+    var sigRows = ct.sigs.filter(function (x) { return x.status !== "entered"; }).sort(function (a, b) { return (a.status === "pending" ? 0 : 1) - (b.status === "pending" ? 0 : 1) || (a.deal_date < b.deal_date ? 1 : a.deal_date > b.deal_date ? -1 : b.id - a.id); });
+    $("ct-sigs").innerHTML = sigRows.length ? head([["Stock"], ["Fund house"], ["Deal", 1], ["Our entry", 1], ["Qty", 1], ["CMP", 1], ["Status"]]) + "<tbody>" + sigRows.map(function (x) {
+      var cmp = x.cmp != null ? Number(x.cmp) : null, ent = "–", qty = "–", pend = x.status === "pending";
+      if (pend && cmp) {
+        ent = inr2.format(cmp * 0.98) + "–" + inr2.format(cmp * 1.02) + "<small>expected at the next open</small>";
+        var q3 = Math.floor(nextSize / cmp); qty = (q3 ? "≈ " + q3 : "–") + "<small>" + inr.format(nextSize) + "</small>";
       }
-      var cmpTxt = cmp == null ? "–" : inr2.format(cmp) + (p ? '<small class="' + (cmp >= Number(p.entry_price) ? "pos" : "neg") + '">' + ctPct(cmp / Number(p.entry_price) - 1) + " vs entry</small>" : '<small class="' + (cmp >= Number(x.avg_price) ? "pos" : "neg") + '">' + ctPct(cmp / Number(x.avg_price) - 1) + " vs theirs</small>");
-      if (p && p.status === "closed") cmpTxt = (x.cmp != null ? inr2.format(x.cmp) : "–") + "<small>sold at " + inr2.format(p.exit_price) + "</small>";
-      return "<tr><td>" + fmtDate(x.deal_date) + "</td><td><b>" + esc(x.symbol) + "</b><small>" + esc(x.security || "") + "</small></td><td>" + esc(x.family) + "<small>" + (x.tier ? "Tier " + x.tier + " · " : "") + esc(x.kinds) + '</small></td><td class="num">' + ctCr(Number(x.value)) +
-        '</td><td class="num">' + inr2.format(x.avg_price) + '</td><td class="num">' + ent + '</td><td class="num">' + qty + '</td><td class="num"' + (cmpD ? ' title="NSE close ' + fmtDate(cmpD) + '"' : "") + ">" + cmpTxt + "</td><td>" + (st2[x.status] || esc(x.status)) + (Number(x.add_no) > 1 ? ' <span class="imp-tag">Add-on ' + x.add_no + " of 3</span>" : "") + (x.note && x.status !== "entered" ? "<small>" + esc(x.note) + "</small>" : "") + "</td></tr>";
-    }).join("") + "</tbody>" : '<tbody><tr><td class="ct-empty">No qualifying deals yet. They appear here as the fund houses buy.</td></tr></tbody>';
+      var cmpTxt = cmp == null ? "–" : inr2.format(cmp) + '<small class="' + (cmp >= Number(x.avg_price) ? "pos" : "neg") + '">' + ctPct(cmp / Number(x.avg_price) - 1) + " vs theirs</small>";
+      return "<tr><td><b>" + esc(x.symbol) + "</b><small>" + esc(x.security || "") + "</small><small>" + fmtDate(x.deal_date) + (ct.sec[x.symbol] ? " · " + esc(ct.sec[x.symbol]) : "") + "</small></td>" +
+        "<td>" + esc(x.family) + "<small>" + (x.tier ? "Tier " + x.tier + " · " : "") + esc(x.kinds) + "</small></td>" +
+        '<td class="num">' + ctCr(Number(x.value)) + "<small>at " + inr2.format(x.avg_price) + "</small></td>" +
+        '<td class="num">' + ent + '</td><td class="num">' + qty + '</td><td class="num"' + (x.cmp_date ? ' title="NSE close ' + fmtDate(x.cmp_date) + '"' : "") + ">" + cmpTxt + "</td>" +
+        "<td>" + (st2[x.status] || esc(x.status)) + (Number(x.add_no) > 1 ? ' <span class="imp-tag">Add-on ' + x.add_no + " of 3</span>" : "") + (x.note ? "<small>" + esc(x.note) + "</small>" : "") + "</td></tr>";
+    }).join("") + "</tbody>" : '<tbody><tr><td class="ct-empty">Nothing waiting. New signals appear here after each evening\'s deal files, and drop off once they\'re bought.</td></tr></tbody>';
     var t1 = ct.famRows.filter(function (f) { return Number(f.tier) === 1; }).map(function (f) { return f.family; }), t2 = ct.famRows.filter(function (f) { return Number(f.tier) !== 1; }).map(function (f) { return f.family; });
     $("ct-fam-list").innerHTML = ct.famRows.length ? "<b>Tier 1 (" + t1.length + "):</b> " + esc(t1.join(", ")) + ".<br><b>Tier 2 (" + t2.length + "):</b> " + esc(t2.join(", ")) + ". The list is refreshed each January." : "";
   }
