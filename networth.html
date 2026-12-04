@@ -277,6 +277,9 @@
 
   /* ---------- Mutual funds ---------- */
   #pane-copy .muted { color: var(--muted); font-size: 0.78rem; }
+  #ct-kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  @media (max-width: 1100px) { #ct-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  @media (max-width: 560px) { #ct-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   .ct-acts { display: flex; gap: 8px; align-items: flex-start; }
   .ct-gates { margin-top: 12px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
   @media (max-width: 860px) { .ct-gates { grid-template-columns: 1fr; } }
@@ -4995,6 +4998,17 @@
     ct.cfg = q[0].data; ct.pos = q[1].data || []; ct.daily = q[2].data || []; ct.sigs = q[3].data || []; ct.fams = (q[4].data || []).map(function (x) { return x.family; }); ct.run = (q[5].data || [])[0] || null;
     renderCopy();
   }
+  // XIRR on the money actually put into trades: each buy is money out on its entry date, each sale money back
+  // on its exit date, and open positions count at the last close.
+  function ctXirr(flows) {
+    if (flows.length < 2 || !flows.some(function (f) { return f.v > 0; }) || !flows.some(function (f) { return f.v < 0; })) return null;
+    var t0 = new Date(flows[0].d).getTime(), yrs = flows.map(function (f) { return (new Date(f.d).getTime() - t0) / (365.25 * 864e5); });
+    var npv = function (r) { return flows.reduce(function (a, f, i) { return a + f.v / Math.pow(1 + r, yrs[i]); }, 0); };
+    var lo = -0.99, hi = 100, flo = npv(lo), fhi = npv(hi);
+    if (flo * fhi > 0) return null;
+    for (var k = 0; k < 200; k++) { var mid = (lo + hi) / 2, fm = npv(mid); if (Math.abs(fm) < 0.01) return mid; if (flo * fm < 0) { hi = mid; } else { lo = mid; flo = fm; } }
+    return (lo + hi) / 2;
+  }
   function ctPct(v, d) { return (v >= 0 ? "+" : "−") + Math.abs(v * 100).toFixed(d == null ? 1 : d) + "%"; }
   function ctSigned(v) { return (v >= 0 ? "+" : "−") + inr.format(Math.abs(v)); }
   function ctCr(v) { return "₹" + (v / 1e7).toFixed(v >= 1e9 ? 0 : 1) + " Cr"; }
@@ -5015,12 +5029,23 @@
     closed.forEach(function (p) { var a = n5[p.entry_date], b = n5[p.exit_date]; p._ret = Number(p.exit_price) / Number(p.entry_price) - 1; p._ex = a && b ? p._ret - (b / a - 1) : null; });
     var exs = closed.filter(function (p) { return p._ex != null; }), avgEx = exs.length ? exs.reduce(function (a, p) { return a + p._ex; }, 0) / exs.length : null;
 
+    var lastD = last ? last.d : todayISO(), flows = [];
+    ct.pos.forEach(function (p) {
+      flows.push({ d: p.entry_date, v: -(Number(p.qty) * Number(p.entry_price) + Number(p.cost_in)) });
+      flows.push(p.status === "closed" ? { d: p.exit_date, v: Number(p.qty) * Number(p.exit_price) - Number(p.cost_out) } : { d: p.last_date || lastD, v: Number(p.qty) * Number(p.last_close) });
+    });
+    flows.sort(function (a, b) { return a.d < b.d ? -1 : a.d > b.d ? 1 : 0; });
+    var xirr = ctXirr(flows), spanDays = flows.length ? (new Date(flows[flows.length - 1].d) - new Date(flows[0].d)) / 864e5 : 0;
+    var deployed = ct.pos.reduce(function (a, p) { return a + Number(p.qty) * Number(p.entry_price) + Number(p.cost_in); }, 0);
+    var tradePnl = real + unreal;
     $("ct-total").textContent = inr.format(eq);
     $("ct-total-s").innerHTML = '<span class="' + (tot >= 0 ? "pos" : "neg") + '">' + ctSigned(tot) + " (" + ctPct(tot / start) + ")</span> on " + inr.format(start) + " started " + fmtDate(c.start_date) +
       (last ? " · prices as of NSE close " + fmtDate(last.d) : " · first update after the next NSE close") + (prev ? ' · <span class="' + (Number(last.equity) >= Number(prev.equity) ? "pos" : "neg") + '">' + ctSigned(Number(last.equity) - Number(prev.equity)) + "</span> on the day" : "");
     var k = function (l, a, d, cls) { return '<div><div class="l">' + l + '</div><div class="a ' + (cls || "") + '">' + a + '</div><div class="d">' + (d || "") + "</div></div>"; };
     $("ct-kpis").innerHTML =
-      k("Total profit / loss", ctSigned(tot), ctPct(tot / start) + " on the starting capital", tot >= 0 ? "pos" : "neg") +
+      k("Total profit / loss", ctSigned(tot), "realised + unrealised, after costs", tot >= 0 ? "pos" : "neg") +
+      k("Net profit %", ctPct(tot / start, 2), "on the ₹" + (start / 1e5).toFixed(0) + " lakh capital · " + (deployed ? ctPct(tradePnl / deployed, 2) + " on money put into trades" : "no trades yet"), tot >= 0 ? "pos" : "neg") +
+      k("XIRR", xirr == null ? "–" : ctPct(xirr), xirr == null ? "needs at least one trade" : "a year, on money put into trades" + (spanDays < 90 ? " · jumpy for the first 3 months" : ""), xirr == null ? "" : xirr >= 0 ? "pos" : "neg") +
       k("Realised", ctSigned(real), closed.length + " closed trade" + (closed.length === 1 ? "" : "s"), real >= 0 ? "pos" : "neg") +
       k("Unrealised", ctSigned(unreal), "on " + open.length + " open", unreal >= 0 ? "pos" : "neg") +
       k("Cash free", inr.format(cash), "next position ≈ " + inr.format(Number(c.pos_pct) * eq)) +
