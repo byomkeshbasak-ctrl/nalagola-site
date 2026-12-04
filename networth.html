@@ -1742,7 +1742,7 @@
         <div class="table-wrap" role="region" aria-label="Closed trades" tabindex="0"><table id="ct-closed" class="ct-t"></table></div>
       </section>
       <section class="card" aria-labelledby="ct-sig-h">
-        <div class="chart-h"><h3 id="ct-sig-h">Signals not yet bought</h3><span class="muted">bought at the next open</span></div>
+        <div class="chart-h"><h3 id="ct-sig-h">Signals not yet bought</h3><span class="muted">moves to Open positions once your Kite order executes</span></div>
         <div class="kite-bar" id="kite-bar"></div>
         <div class="table-wrap" role="region" aria-label="Signals not yet bought" tabindex="0"><table id="ct-sigs" class="ct-t ct-compact"></table></div>
         <dialog class="ct-dlg" id="gtt-dlg" aria-labelledby="gtt-h">
@@ -1762,7 +1762,7 @@
           <summary><h3>Rules this book follows</h3></summary>
           <ul class="ct-rules">
             <li><b>Signal:</b> a BUY in NSE bulk or block deals by any of the 58 qualifying fund houses below (each has 8 or more completed copyable buys on record; names are matched with the same rules as inst.py, so brokers, prop desks and ODI issuers never count), ₹5 Cr or more in a stock on the day, at ₹10 or more a share. If several fund houses buy the same stock on the same day, only the biggest deal makes a signal. Tier is shown for reference and doesn't change the order.</li>
-            <li><b>Entry:</b> the next trading day's open. Each position is 4% of the book's value that morning, so sizes grow with profits and shrink with losses. At most 25 open positions. When slots are short, the larger deals are filled first. The stop starts working the day after entry.</li>
+            <li><b>Entry:</b> only when your order executes on Kite. A signal waits in "Signals not yet bought" with a suggested size of 4% of the book's value; use Buy to place a GTT. Once Kite shows the order complete, the stock moves to Open positions at your real average price and filled quantity. A signal with no GTT drops off after 3 trading days. Positions bought before 4 Dec are the earlier simulated (paper) book.</li>
             <li><b>Add-ons:</b> a new qualifying buy in a stock already held opens another 4% position, up to 3 per stock, but only if the stock's last close is above the first open position's entry. Each add-on has its own entry, stop and clock.</li>
             <li><b>Hard stop:</b> 20% below the entry price. If a stock opens below the stop, the exit is at that open.</li>
             <li><b>Day-60 check:</b> on the 60th trading day, exit at the close if it's below the entry price.</li>
@@ -5156,14 +5156,14 @@
       var q2 = Number(p.qty), ep = Number(p.entry_price), lc = Number(p.last_close), pl = q2 * (lc - ep) - Number(p.cost_in), toStop = lc / Number(p.stop) - 1;
       var an = (sigAdd[p.signal_id] || 1) > 1 ? " · add-on " + sigAdd[p.signal_id] : "", k = "p" + p.id, isOpen = ctExpanded.has(k);
       var hard = ctTick(ep * 0.8), trail = p.trail_on ? ctTick(Number(p.high_close) * 0.75) : null;
-      return '<tr class="ct-row' + (toStop < 0.05 ? " near" : "") + (isOpen ? " open" : "") + '" data-x="' + k + '" tabindex="0" aria-expanded="' + isOpen + '"><td class="ct-chev"><span>›</span></td><td><b>' + esc(p.symbol) + "</b>" + (an ? ' <span class="imp-tag">add-on</span>' : "") + '</td><td class="ct-ell" title="' + esc(p.family) + '">' + esc(p.family) + "</td>" +
+      return '<tr class="ct-row' + (toStop < 0.05 ? " near" : "") + (isOpen ? " open" : "") + '" data-x="' + k + '" tabindex="0" aria-expanded="' + isOpen + '"><td class="ct-chev"><span>›</span></td><td><b>' + esc(p.symbol) + "</b>" + (an ? ' <span class="imp-tag">add-on</span>' : "") + (p.source === "kite" ? "" : ' <span class="ct-dim" title="Simulated entry from the earlier paper book, not a Kite order">paper</span>') + '</td><td class="ct-ell" title="' + esc(p.family) + '">' + esc(p.family) + "</td>" +
         '<td class="num">' + inr2.format(ep) + '</td><td class="num">' + q2 + '</td><td class="num">' + inr2.format(lc) + "</td>" +
         '<td class="num ' + (pl >= 0 ? "pos" : "neg") + '">' + ctSigned(pl) + ' <span class="ct-dim">' + ctPct(lc / ep - 1) + "</span></td>" +
         '<td class="num">' + inr2.format(p.stop) + (p.trail_on ? ' <span class="ct-dim">trail</span>' : "") + '</td><td><div class="ct-slslot" data-pos="' + p.id + '"></div></td></tr>' +
         '<tr class="ct-det" data-for="' + k + '"' + (isOpen ? "" : " hidden") + '><td></td><td colspan="8"><div class="ct-detgrid">' +
         "<div><span>Company</span>" + esc(p.security || "") + an + (ct.sec[p.symbol] ? " · " + esc(ct.sec[p.symbol]) : "") + "</div>" +
         "<div><span>Their deal</span>" + inr2.format(p.deal_price) + " · " + ctCr(Number(p.deal_value)) + " · " + esc(p.kinds || "") + " deal on " + fmtDate(p.deal_date) + "</div>" +
-        "<div><span>Our entry</span>" + inr2.format(ep) + " on " + fmtDate(p.entry_date) + " · invested " + inr.format(q2 * ep) + "</div>" +
+        "<div><span>Our entry</span>" + inr2.format(ep) + " on " + fmtDate(p.entry_date) + " · invested " + inr.format(q2 * ep) + " · " + (p.source === "kite" ? "Kite order " + esc(p.kite_order_id || "") : "paper (simulated)") + "</div>" +
         "<div><span>Value now</span>" + inr.format(q2 * lc) + (p.prev_close ? ' · <span class="' + (lc >= Number(p.prev_close) ? "pos" : "neg") + '">' + ctPct(lc / Number(p.prev_close) - 1) + " today</span>" : "") + " · day " + p.days_held + "</div>" +
         "<div><span>Stops</span>hard " + inr2.format(hard) + " · trailing " + (trail ? inr2.format(trail) : "starts above " + inr2.format(ctTick(ep * 1.3))) + " · " + ctPct(-toStop) + " to stop</div>" +
         '<div><span>Kite</span><em class="ct-slinfo" data-pos="' + p.id + '">–</em></div>' +
@@ -5194,7 +5194,7 @@
         "<div><span>Company</span>" + esc(x.security || "") + (ct.sec[x.symbol] ? " · " + esc(ct.sec[x.symbol]) : "") + "</div>" +
         "<div><span>Their deal</span>" + ctCr(Number(x.value)) + " at " + inr2.format(x.avg_price) + " · " + esc(x.kinds) + " deal on " + fmtDate(x.deal_date) + " · tier " + (x.tier || "–") + "</div>" +
         "<div><span>Last close</span>" + (cmp ? inr2.format(cmp) + ' · <span class="' + (cmp >= Number(x.avg_price) ? "pos" : "neg") + '">' + ctPct(cmp / Number(x.avg_price) - 1) + "</span> vs their price" + (x.cmp_date ? " · " + fmtDate(x.cmp_date) : "") : "–") + "</div>" +
-        "<div><span>Book buy</span>at the next open · about " + (q3 || "–") + " shares · " + inr.format(nextSize) + " position</div>" +
+        "<div><span>Suggested size</span>about " + (q3 || "–") + " shares · " + inr.format(nextSize) + " (4% of the book) · drops off after 3 trading days without a GTT</div>" +
         '<div><span>Kite</span><em class="ct-buyinfo" data-sig="' + x.id + '">–</em></div>' +
         "</div></td></tr>";
     }).join("") + "</tbody>" : '<tbody><tr><td class="ct-empty">Nothing waiting. New signals appear here after each evening\'s deal files, and drop off once they\'re bought.</td></tr></tbody>';
@@ -5225,6 +5225,11 @@
     if (kt.busy) return; kt.busy = true;
     try {
       kt.st = await kiteCall({ action: "status" });
+      if (kt.st.live && (!kt.synced || Date.now() - kt.synced > 60000)) {
+        kt.synced = Date.now();
+        var sy = await kiteCall({ action: "sync" });
+        if (sy.changes && sy.changes.length) { toast("From Kite: " + sy.changes.join("; ")); kt.busy = false; await loadCopy(); return; }
+      }
       var syms = ctPending().map(function (x) { return x.symbol; }).filter(function (v, i, a) { return a.indexOf(v) === i; });
       if (syms.length) { var d = await kiteCall({ action: "ltp", symbols: syms }); kt.prices = d.prices || {}; kt.at = new Date(); }
     } catch (e) { kt.err = e.message || String(e); }
