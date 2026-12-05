@@ -3835,8 +3835,11 @@
   });
 
   // ---------- Indent ----------
-  // Average sold per day over the last 30 days of reports (or fewer, if that's all there is),
-  // compared with the latest closing stock. Order enough to hold the minimum days, in full cases.
+  // Average sold per day = sales over the item's last 30 days IN STOCK, divided by those days.
+  // Days it was out of stock don't count: once an item runs out the report drops it (or shows it at 0 with no
+  // sales), so those days are skipped and the average looks further back, to the days it was last on the shelf.
+  // Compared with the latest closing stock. Order enough to hold the minimum days, in full cases.
+  var IND_AVG_DAYS = 30, IND_LOOKBACK = 180;
   var IND_DEFAULT_CASES = { "spirits:750": 12, "spirits:600": 20, "spirits:500": 18, "spirits:375": 24, "spirits:330": 24, "spirits:300": 30, "spirits:180": 48,
     "beer:650": 12, "beer:500": 24, "beer:330": 24, "country:375": 32 };
   var IND_CAT_ORDER = ["Whisky", "Rum", "Vodka", "Gin", "Brandy", "Overseas Spirits", "Country Spirits", "Beer", "Wines", "Other"];
@@ -3867,7 +3870,7 @@
     var latest = state.allReports.reduce(function (m, r) { return r.report_date > m ? r.report_date : m; }, "");
     $("ind-title").textContent = "Indent";
     if (!latest) { $("ind-basis").textContent = "Upload a day's stock report first. The indent is worked out from the daily sales."; $("ind-sum").innerHTML = ""; $("ind-table").innerHTML = ""; return; }
-    var from = addDays(latest, -29);
+    var from = addDays(latest, -(IND_LOOKBACK - 1));
     var q = await Promise.all([
       fetchAll(function () { return sb.from("stock_report_lines").select("report_date,item_name,mrp,stock_out,closing_stock,cost_price,size_ml,category").gte("report_date", from).lte("report_date", latest).order("report_date").order("item_name"); }),
       sb.from("case_sizes").select("*"),
@@ -3884,10 +3887,13 @@
     var lines = q[0].data || [], dates = {};
     lines.forEach(function (l) { dates[l.report_date] = 1; });
     state.ind.days = Object.keys(dates).length;
+    state.ind.first = Object.keys(dates).sort()[0] || latest;
     var by = {};
     lines.forEach(function (l) {
-      var k = cleanName(l.item_name), x = by[k] || (by[k] = { name: l.item_name, sold: 0, stock: 0, last: null, lastDate: "" });
-      x.sold += Number(l.stock_out || 0);
+      var k = cleanName(l.item_name), x = by[k] || (by[k] = { name: l.item_name, days: {}, stock: 0, last: null, lastDate: "" });
+      // per report day: bottles sold and closing stock (two MRPs on one day are added together)
+      var dd = x.days[l.report_date] || (x.days[l.report_date] = { out: 0, close: 0 });
+      dd.out += Number(l.stock_out || 0); dd.close += Number(l.closing_stock || 0);
       if (l.report_date === latest) x.stock += Number(l.closing_stock || 0);
       // Price shown: the newest line, and on the latest day the highest MRP (a new MRP replaces the old one)
       if (l.report_date > x.lastDate || (l.report_date === x.lastDate && Number(l.mrp) > Number(x.last.mrp))) { x.last = l; x.lastDate = l.report_date; }
@@ -3898,7 +3904,10 @@
       // The price list (Items & costs) always wins, so a price change shows here straight away
       var cost = item && item.cost_price != null ? Number(item.cost_price) : l.cost_price != null ? Number(l.cost_price) : null;
       var cat = savedCategory(l.item_name, mrp) || l.category || categoryOf(l.item_name);
-      return { name: x.name, cat: cat, size: sizeOf(l), mrp: mrp, cost: cost, sold: x.sold, stock: x.stock };
+      // In-stock days: the item sold something or had bottles left at the close. Newest first, up to 30 of them.
+      var inDays = Object.keys(x.days).filter(function (d) { return x.days[d].out > 0 || x.days[d].close > 0; }).sort().reverse().slice(0, IND_AVG_DAYS);
+      var sold = inDays.reduce(function (a, d) { return a + x.days[d].out; }, 0);
+      return { name: x.name, cat: cat, size: sizeOf(l), mrp: mrp, cost: cost, sold: sold, n: inDays.length, from: inDays[inDays.length - 1] || null, lastIn: inDays[0] || null, stock: x.stock };
     }).filter(function (r) { return r.sold > 0 || r.stock > 0; });
     // Items in Items & costs that no stock report has carried yet (for example ones added by hand):
     // listed with no sales and no stock so a first order can be placed. Highest MRP if there are several rows.
@@ -3921,9 +3930,9 @@
   var catRank = function (c) { var i = IND_CAT_ORDER.indexOf(c); return i < 0 ? 99 : i; };
 
   function indentCalc() {
-    var minDays = Math.max(1, Math.round(toNum($("ind-days").value)) || 15), n = state.ind.days || 1;
+    var minDays = Math.max(1, Math.round(toNum($("ind-days").value)) || 15);
     return state.ind.rows.map(function (r) {
-      var avg = r.sold / n, target = avg * minDays, short = Math.max(0, target - r.stock), cz = caseSizeFor(r.cat, r.size, r.name);
+      var avg = r.n ? r.sold / r.n : 0, target = avg * minDays, short = Math.max(0, target - r.stock), cz = caseSizeFor(r.cat, r.size, r.name);
       var units = cz.perBottle ? Math.round(short) : Math.round(short / cz.n); // nearest case (or bottle for overseas spirits and PER_BOTTLE_ITEMS)
       var stopped = !!state.ind.stopped[stopKey(r.name)];
       if (stopped) units = 0;
@@ -3978,7 +3987,7 @@
     var all = indentCalc(), show = $("ind-show").value, cat = $("ind-cat").value, q = $("ind-q").value.trim().toLowerCase();
     var minDays = all.length ? all[0].minDays : 15, n = state.ind.days;
     $("ind-title").textContent = "Indent for the next order";
-    $("ind-basis").textContent = n + " day" + (n === 1 ? "" : "s") + " of sales (" + fmtDate(state.ind.from > START_DATE ? state.ind.from : START_DATE) + " – " + fmtDate(state.ind.latest) + ") · stock as of " + fmtDate(state.ind.latest);
+    $("ind-basis").textContent = "Avg / day from each item's last " + IND_AVG_DAYS + " days in stock; days it was out of stock are left out (reports back to " + fmtDate(state.ind.first > START_DATE ? state.ind.first : START_DATE) + ") · stock as of " + fmtDate(state.ind.latest);
     var nStop = all.filter(function (r) { return r.stopped; }).length;
     if (nStop) $("ind-basis").textContent += " · " + nStop + " item" + (nStop === 1 ? "" : "s") + " not ordered any more (shown under All items)";
     var order = all.filter(function (r) { return r.units > 0; });
@@ -4026,13 +4035,14 @@
       var notes = [];
       if (r.stopped) notes.push('<span class="tag">Not ordering</span>');
       if (!r.stopped && !r.cz.perBottle && r.cz.missing) notes.push('<span class="warn-t">case size not set</span>');
-      if (!r.stopped && r.stock <= 0 && r.avg > 0) notes.push('<span class="neg">out of stock</span>');
+      if (!r.stopped && r.stock <= 0 && r.avg > 0) notes.push('<span class="neg">out of stock</span>' + (r.lastIn && r.lastIn < state.ind.latest ? " since " + fmtDate(addDays(r.lastIn, 1)) : ""));
+      if (!r.stopped && r.n && r.n < IND_AVG_DAYS) notes.push("avg from " + r.n + " day" + (r.n === 1 ? "" : "s") + " in stock");
       if (!r.stopped && r.isNew) notes.push('<span class="tag">New item</span> no sales yet, enter how many to order');
       var stopBtn = '<button class="ind-stop" type="button" data-istop="' + esc(r.name) + '">' + (r.stopped ? "Order again" : "Stop ordering") + "</button>";
       if (r.stopped) orderCell = '<span class="ind-unit">–</span>';
       return pre + '<tr' + (r.stopped ? ' class="stopped"' : "") + '><td class="item">' + esc(r.name) + stopBtn + (notes.length ? "<small>" + notes.join(" · ") + "</small>" : "") + "</td>" +
         '<td class="num">' + inr2.format(r.mrp) + '</td><td class="num">' + (r.cost == null ? '<span class="warn-t">not set</span>' : inr2.format(r.cost)) +
-        '</td><td class="num">' + r.avg.toFixed(1) + '</td><td class="num">' + num.format(r.stock) +
+        '</td><td class="num" title="' + (r.n ? r.sold + " bottles over " + r.n + " day" + (r.n === 1 ? "" : "s") + " in stock (" + fmtDate(r.from) + " – " + fmtDate(r.lastIn) + ")" : "No sales on record") + '">' + r.avg.toFixed(1) + '</td><td class="num">' + num.format(r.stock) +
         '</td><td class="num ' + (r.low ? "neg" : "") + '">' + (r.daysLeft === Infinity ? "–" : r.daysLeft.toFixed(1)) +
         '</td><td class="num">' + (r.short >= 0.5 && !r.stopped ? Math.round(r.short) : "–") + '</td><td class="num order">' + orderCell +
         '</td><td class="num">' + (r.bottles ? num.format(r.bottles) : "–") + '</td><td class="num">' + (r.bottles ? (r.value == null ? "–" : inr.format(r.value)) : "–") + "</td><td>" + addBtn(r) + "</td></tr>";
