@@ -1745,7 +1745,7 @@
         <div class="table-wrap" role="region" aria-label="Closed trades" tabindex="0"><table id="ct-closed" class="ct-t"></table></div>
       </section>
       <section class="card" aria-labelledby="ct-sig-h">
-        <div class="chart-h"><h3 id="ct-sig-h">Signals not yet bought</h3><span class="muted">good for the next trading day only · moves to Open positions once your Kite order executes</span></div>
+        <div class="chart-h"><h3 id="ct-sig-h">Signals not yet bought</h3><span class="muted">GTT on the next trading day only · moves to Open positions once Kite executes it</span></div>
         <div class="kite-bar" id="kite-bar"></div>
         <div class="table-wrap" role="region" aria-label="Signals not yet bought" tabindex="0"><table id="ct-sigs" class="ct-t ct-compact"></table></div>
         <dialog class="ct-dlg" id="gtt-dlg" aria-labelledby="gtt-h">
@@ -1766,7 +1766,7 @@
           <ul class="ct-rules">
             <li><b>Signal:</b> a BUY in NSE bulk or block deals by one of the 56 qualifying fund houses below, ₹5 Cr or more in a stock on the day, at ₹10 or more a share, in a stock that trades in the normal EQ series. A house qualifies with 8 or more completed copyable buys on record; names are matched with the inst.py rules, so brokers, prop desks, ODI issuers, passive funds, promoters and individuals never count. Marshall Wace and Ghisallo are excluded from v4 because a hedge fund's buy may be one leg of a long/short pair. If several houses buy the same stock on the same day, only the biggest deal counts. Tier is shown for reference only.</li>
             <li><b>Skipped and logged:</b> trade-to-trade (BE, BZ) and other surveillance series; signals that arrive when 25 positions are already open (larger deals take the free slots first); add-ons refused under the rule below; any buy while the book is paused.</li>
-            <li><b>Entry:</b> on the first trading day after the deal only, as a limit buy at that day's opening price + 1%, sized at 4% of the book in whole shares. The Buy button opens after 9:15 am that day; Kite cancels the order at the close if it hasn't filled, and the signal is dropped. No catch-up buying later. A position appears in Open positions only once Kite shows the order filled, at your real price and quantity.</li>
+            <li><b>Entry:</b> on the first trading day after the deal only, with the limit at that day's opening price + 1%, sized at 4% of the book in whole shares. The Buy button opens after 9:15 am that day and places a buy GTT on Kite (your choice over the IPS's day order, which Kite would cancel at the close). The GTT stays on Kite until it fills or you cancel it; its Cancel button unlocks once the live price moves above the buy limit. A signal with no GTT by the end of its entry day is dropped, with no catch-up buying later. A position appears in Open positions only once Kite shows the order filled, at your real price and quantity.</li>
             <li><b>Add-ons:</b> up to 3 positions per stock (12% at entry). A second or third opens only on a new qualifying buy, and only if the stock's last close is above the first position's entry. Each add-on has its own stops and clock.</li>
             <li><b>Hard stop:</b> 20% below the entry price, checked on the daily low. If a stock opens below the stop, the exit is at that open.</li>
             <li><b>Day-60 exit:</b> on the 60th trading day, exit at the close if it's still below the entry price.</li>
@@ -5308,13 +5308,20 @@
       var fills = p && L ? p.price <= L.lim : null;
       if (lc) lc.innerHTML = p ? '<span class="' + (fills == null ? "" : fills ? "pos" : "neg") + '" title="' + (fills == null ? "Live price" : fills ? "At or below the buy limit" : "Above the buy limit") + '">' + inr2.format(p.price) + "</span>" : '<span class="muted">' + inr2.format(x.cmp) + "</span>";
       var info = document.querySelector('.ct-buyinfo[data-sig="' + x.id + '"]');
+      var outR = g && g.kind === "buy" && p && p.price > Number(g.limit_price);
+      if (g && g.kind === "buy" && lm) lm.innerHTML = inr2.format(g.limit_price);
+      if (g && g.kind === "buy" && lc && p) lc.innerHTML = '<span class="' + (outR ? "neg" : "pos") + '" title="' + (outR ? "Above the buy limit" : "At or below the buy limit") + '">' + inr2.format(p.price) + "</span>";
       if (info) info.innerHTML = g ? (g.kind === "buy_order" ? "Limit buy for " + g.qty + " shares at " + inr2.format(g.limit_price) + (g.order_id ? " · order #" + esc(g.order_id) : "") + " · Kite cancels it at the close if unfilled" :
-          "Older GTT from policy v3: " + g.qty + " shares at up to " + inr2.format(g.limit_price) + ", trigger " + inr2.format(g.trigger_price) + (g.trigger_id ? " · GTT #" + g.trigger_id : "") + ". Policy v4 buys only on the day after the deal, so this GTT is outside the rules. Cancel it here or in Kite.") :
+          "Buy GTT" + (g.trigger_id ? " #" + g.trigger_id : "") + ": " + g.qty + " shares, trigger " + inr2.format(g.trigger_price) + ", limit " + inr2.format(g.limit_price) + ". Buy range: up to " + inr2.format(g.limit_price) + (p ? " · live " + inr2.format(p.price) + (outR ? ', <span class="neg">above the range</span>, so the Cancel button is unlocked' : ", inside the range") : "")) :
         (L ? "Opened at " + inr2.format(L.open) + " (" + esc(L.src) + ") · limit " + inr2.format(L.lim) : "") + (p ? (L ? " · " : "") + "live " + inr2.format(p.price) + " (" + esc(p.src) + ")" : (L ? "" : "No price from Kite yet"));
       if (g && g.kind === "buy_order") { el.innerHTML = '<button class="primary ct-buy frozen" type="button" disabled title="Order #' + esc(g.order_id || "") + ' on Kite">Order placed</button>'; return; }
-      if (g) { el.innerHTML = '<button class="ghost ct-buy ct-cgtt" type="button" data-cgtt="' + g.id + '"' + (live ? "" : ' disabled title="Log in to Kite first"') + ' title="Cancel older GTT #' + (g.trigger_id || "") + ' on Kite">Cancel GTT</button>'; return; }
+      if (g) {
+        el.innerHTML = outR && live ? '<button class="ghost ct-buy ct-cgtt" type="button" data-cgtt="' + g.id + '" title="Live ' + inr2.format(p.price) + " is above the buy limit " + inr2.format(g.limit_price) + '. Cancel GTT #' + (g.trigger_id || "") + ' on Kite">Cancel GTT</button>'
+          : '<button class="primary ct-buy frozen" type="button" disabled title="' + esc(!live ? "Log in to Kite to cancel" : "GTT #" + (g.trigger_id || "") + " on Kite. Cancel unlocks if the price moves above " + inr2.format(g.limit_price)) + '">GTT placed</button>';
+        return;
+      }
       var why = paused ? "New buys are paused (book 20% below its peak)" : x.series && x.series !== "EQ" ? x.series + " series: skipped under v4" : ed.state === "past" ? "Its entry day has passed" : ed.state === "next" ? "Buy opens after 9:15 am on the next trading day" :
-        !mkt ? "Market is closed" : !st ? "Checking Kite…" : !st.has_keys ? "Connect Kite first" : !live ? "Log in to Kite first" : !L ? "Waiting for today's opening price" : "Limit buy at " + inr2.format(L.lim) + " (open + 1%)";
+        !mkt ? "Market is closed" : !st ? "Checking Kite…" : !st.has_keys ? "Connect Kite first" : !live ? "Log in to Kite first" : !L ? "Waiting for today's opening price" : "Place a buy GTT, limit " + inr2.format(L.lim) + " (open + 1%)";
       var ok = !paused && ed.state === "today" && mkt && live && !!L && !(x.series && x.series !== "EQ");
       el.innerHTML = '<button class="primary ct-buy" type="button" data-buy="' + x.id + '"' + (ok ? "" : " disabled") + ' title="' + esc(why) + '">Buy</button>';
     });
@@ -5333,7 +5340,7 @@
       if (t.dataset.buy) openGtt(Number(t.dataset.buy));
       if (t.dataset.cgtt) {
         var gg = Object.values(ct.gtt || {}).find(function (y) { return String(y.id) === t.dataset.cgtt; }); if (!gg) return;
-        if (!confirm("Cancel the older GTT buy for " + gg.symbol + " (#" + gg.trigger_id + ") on Kite? The signal is then dropped.")) return;
+        if (!confirm("Cancel the buy GTT for " + gg.symbol + " (#" + gg.trigger_id + ") on Kite? The price is above the buy limit of " + inr2.format(gg.limit_price) + ", and the signal is then dropped.")) return;
         t.disabled = true; await kiteCall({ action: "cancel_gtt", gtt_id: gg.id }); toast("GTT cancelled on Kite."); await loadCopy();
       }
       if (t.dataset.sl) { t.disabled = true; await openSl(Number(t.dataset.sl)); t.disabled = false; }
@@ -5346,7 +5353,7 @@
         (kt.cur.prev ? " This updates your existing stop-loss GTT (#" + kt.cur.prev.trigger_id + "). If you've already deleted it in Kite, a new one is placed instead." : " The GTT stays on Kite until it triggers or you delete it there.") + " Kite can't trail a GTT, so when the trailing stop rises this button unlocks for you to update it." : "Fill in all three boxes.";
       return;
     }
-    $("gtt-sum").innerHTML = q > 0 && lim > 0 ? "Kite will place a limit buy for <b>" + q + " shares</b> at up to <b>" + inr2.format(lim) + "</b> (at most " + inr.format(q * lim) + "). Delivery (CNC) on NSE, valid for today only: if it hasn't filled by the close, Kite cancels it and the signal is dropped. Make sure the cash is in your trading account first; a rejected order isn't retried. This is a real order on your account." : "Enter a quantity.";
+    $("gtt-sum").innerHTML = q > 0 && tr > 0 && lim > 0 ? "Kite will buy <b>" + q + " shares</b> at up to <b>" + inr2.format(lim) + "</b> (at most " + inr.format(q * lim) + ") once the price " + (tr >= kt.cur.ltp ? "rises" : "falls") + " to " + inr2.format(tr) + ". Delivery (CNC), limit order on NSE. The GTT stays on Kite past today until it fills or you cancel it; the Cancel button here unlocks if the price moves above " + inr2.format(lim) + ". Keep the cash in your trading account. This is a real order on your account." : "Fill in the quantity and trigger.";
   }
   async function openSl(id) {
     var p = (ct.pos || []).find(function (y) { return y.id === id; }); if (!p) return;
@@ -5366,14 +5373,17 @@
     gttSummary(); $("gtt-dlg").showModal();
   }
   function openGtt(id) {
-    var x = ctPending().find(function (y) { return y.id === id; }), L = x && ctLimit(x), p = x && kt.prices[x.symbol]; if (!x || !L) return;
-    var tk = ctTk(x.symbol);
-    kt.cur = { mode: "buy", id: id, lim: L.lim };
-    $("gtt-h").textContent = "Buy " + x.symbol + " on Kite"; $("gtt-go").textContent = "Place order on Kite";
+    var x = ctPending().find(function (y) { return y.id === id; }), L = x && ctLimit(x), p = x && kt.prices[x.symbol]; if (!x || !L || !p) return;
+    var tk = ctTk(x.symbol), ltp = p.price;
+    // Trigger just above the live price (Kite needs a 0.25% gap) so it fires on the next uptick, never above the limit;
+    // if that won't fit under the limit, wait for a dip to just below the live price or the limit
+    var trig = ctSnap(ltp * 1.0026, tk, "c"); if (trig > L.lim) trig = ctSnap(Math.min(L.lim, ltp * 0.9974), tk, "f");
+    kt.cur = { mode: "buy", id: id, lim: L.lim, ltp: ltp };
+    $("gtt-h").textContent = "Buy GTT for " + x.symbol + " on Kite"; $("gtt-go").textContent = "Place GTT on Kite";
     var nextSize = Number((ct.cfg || {}).pos_pct || 0.04) * Number(((ct.daily || []).slice(-1)[0] || {}).equity || (ct.cfg || {}).start_capital || 200000);
-    $("gtt-top").innerHTML = "<b>" + esc(x.symbol) + "</b> · opened at " + inr2.format(L.open) + " (" + esc(L.src) + ")" + (p ? " · live " + inr2.format(p.price) : "") + " · tick ₹" + tk + " · following " + esc(x.family) +
-      "<br>Policy v4 limit: open + 1% = <b>" + inr2.format(L.lim) + "</b> · size 4% of the book ≈ " + inr.format(nextSize);
-    $("gtt-trig-l").hidden = true; $("gtt-trig").value = L.lim.toFixed(2);
+    $("gtt-top").innerHTML = "<b>" + esc(x.symbol) + "</b> · opened at " + inr2.format(L.open) + " (" + esc(L.src) + ") · live " + inr2.format(ltp) + " (" + esc(p.src) + ") · tick ₹" + tk + " · following " + esc(x.family) +
+      "<br>Buy limit (open + 1%): <b>" + inr2.format(L.lim) + "</b> · size 4% of the book ≈ " + inr.format(nextSize);
+    $("gtt-trig-l").hidden = false; $("gtt-trig").value = trig.toFixed(2); $("gtt-trig").max = L.lim; $("gtt-trig").removeAttribute("min"); $("gtt-trig").step = tk;
     $("gtt-qty").value = Math.max(1, Math.floor(nextSize / L.lim)); $("gtt-lim").value = L.lim.toFixed(2); $("gtt-lim").readOnly = true; $("gtt-lim").step = tk;
     $("gtt-go").disabled = false; gttSummary(); $("gtt-dlg").showModal();
   }
@@ -5395,13 +5405,15 @@
       } catch (err) { toast(err.message || String(err)); }
       b.disabled = false; b.textContent = lbl; return;
     }
+    if (tr > c.lim) { toast("Keep the trigger at or below the buy limit " + inr2.format(c.lim) + "."); return; }
+    if (Math.abs(tr / c.ltp - 1) < 0.0025) { toast("Kite needs the trigger at least 0.25% away from the live price (" + inr2.format(c.ltp) + ")."); return; }
     b.disabled = true; b.textContent = "Placing…";
     try {
-      var d = await kiteCall({ action: "place_order", signal_id: c.id, qty: q });
-      $("gtt-dlg").close(); toast("Limit buy placed on Kite at " + inr2.format(d.limit) + (d.order_id ? " (order #" + d.order_id + ")" : "") + ".");
+      var d = await kiteCall({ action: "place_gtt", signal_id: c.id, qty: q, trigger: tr });
+      $("gtt-dlg").close(); toast("Buy GTT placed on Kite: limit " + inr2.format(d.limit) + (d.trigger_id ? " (#" + d.trigger_id + ")" : "") + ".");
       await loadCopy();
     } catch (err) { toast(err.message || String(err)); }
-    b.disabled = false; b.textContent = "Place order on Kite";
+    b.disabled = false; b.textContent = "Place GTT on Kite";
   });
   // Back from the Zerodha login page
   (function () {
