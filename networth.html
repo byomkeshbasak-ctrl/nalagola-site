@@ -1727,6 +1727,21 @@
         <div class="ct-gates" id="ct-gates"></div>
       </section>
 
+      <section class="card" aria-labelledby="ct-cap-h" style="margin-top:16px">
+        <div class="chart-h"><h3 id="ct-cap-h">Capital plan</h3><span class="muted">IPS section 15 · ₹10 lakh in four stages of ₹2.5 lakh, one a quarter, each after the previous one passes its checks</span></div>
+        <div class="table-wrap" role="region" aria-label="Capital plan" tabindex="0"><table id="ct-cap" class="ct-t"></table></div>
+        <p class="muted" id="ct-cap-s" style="margin-top:8px"></p>
+      </section>
+      <section class="card" aria-labelledby="ct-rev-h" style="margin-top:16px">
+        <details class="hl-more"><summary><h3 id="ct-rev-h">Review comparisons (paper book)</h3></summary><div id="ct-review"></div></details>
+      </section>
+      <section class="card" aria-labelledby="ct-rep-h" style="margin-top:16px">
+        <details class="hl-more"><summary><h3 id="ct-rep-h">Monthly report</h3></summary>
+          <label class="month-pick" style="margin:10px 0;display:inline-flex;align-items:center;gap:8px">Month <select id="ct-rep-m" style="width:auto"></select></label>
+          <div id="ct-report"></div>
+        </details>
+      </section>
+
       <div class="ct-grid">
         <section class="card ct-wide" aria-labelledby="ct-eq-h">
           <div class="chart-h"><h3 id="ct-eq-h">Book value vs Nifty 500 TRI</h3><span class="ct-key"><i style="background:var(--gold)"></i>Book <i style="background:#8fa8e0"></i>Nifty 500 TRI (approx.), same ₹ start</span></div>
@@ -1746,6 +1761,7 @@
       </section>
       <section class="card" aria-labelledby="ct-sig-h">
         <div class="chart-h"><h3 id="ct-sig-h">Signals not yet bought</h3><span class="muted">GTT on the next trading day only · moves to Open positions once Kite executes it</span></div>
+        <p class="muted" id="ct-fund" style="margin:4px 0 8px"></p>
         <div class="kite-bar" id="kite-bar"></div>
         <div class="table-wrap" role="region" aria-label="Signals not yet bought" tabindex="0"><table id="ct-sigs" class="ct-t ct-compact"></table></div>
         <dialog class="ct-dlg" id="gtt-dlg" aria-labelledby="gtt-h">
@@ -1773,9 +1789,10 @@
             <li><b>Trailing stop:</b> once a close is 30% above entry, the stop becomes 25% below the highest close and only moves up.</li>
             <li><b>Max hold:</b> 375 trading days. No profit target. Costs of 0.4% a round trip (0.2% each way) are taken off.</li>
             <li><b>Stops on Kite:</b> each stop sits on Kite as a GTT sell (CNC), placed only on shares you hold. GTTs lapse after a year, so a stop on a position held that long needs renewing. Re-check stops after a split or bonus.</li>
+            <li><b>Capital:</b> the paper book runs on a notional ₹2 lakh from 7 Dec 2026. Live money goes in as four stages of ₹2.5 lakh (₹10 lakh), one a quarter, each after the previous one passes its checks (see Capital plan). Stage 1 started early, on 5 Dec 2026, by your choice. Positions are sized at 4% of the live book's current value, so a new stage raises the size of the next buys, not the ones already held.</li>
             <li><b>Drawdown pause:</b> if the book's unit value falls 20% below its peak, no new buys; existing positions keep their stops. Buying resumes when the paper book, which keeps taking every signal, is back within 10% of its own peak.</li>
             <li><b>Benchmark:</b> Nifty 500 Total Return Index, approximated as the price index plus 1.3% a year in dividends. Objective: beat it by 5 points a year after costs, over 3+ years.</li>
-            <li><b>Review:</b> after 25 closed paper trades or 6 months, whichever comes first, with no rule changes before then. Stop and review if hard stops pass 30% of exits after 25 exits; stop the strategy if the average excess over the Nifty 500 is negative after 40 closed trades; review signal quality if day-60 exits pass 40%.</li>
+            <li><b>Review:</b> after 25 closed paper trades or 6 months, whichever comes first, with no rule changes before then; the gates are judged on the paper book. A monthly report sits under Monthly report. Stop and review if hard stops pass 30% of exits after 25 exits; stop the strategy if the average excess over the Nifty 500 is negative after 40 closed trades; review signal quality if day-60 exits pass 40%.</li>
             <li><b>Updates:</b> every weekday at 7 pm after NSE publishes the deal files, again at 9 am, and Kite orders are checked every 15 minutes in market hours. Prices are NSE's official close.</li>
           </ul>
           <p class="muted" id="ct-fam-list" style="margin-top:8px"></p>
@@ -5063,11 +5080,15 @@
       sb.from("ct_signals").select("id, add_no").gt("add_no", 1),
       sb.from("ct_sectors").select("symbol, sector"),
       sb.from("ct_gtt").select("id, kind, signal_id, position_id, trigger_id, order_id, qty, trigger_price, limit_price, ltp, book_stop, created_at, updated_at").eq("status", "placed"),
-      sb.from("ct_tdays").select("d, shadow_equity, shadow_open").order("d")
+      sb.from("ct_tdays").select("d, nifty500, shadow_equity, shadow_open").order("d"),
+      sb.from("ct_capital").select("*").order("d"),
+      sb.from("ct_shadow").select("*").order("entry_date"),
+      sb.from("ct_signals").select("deal_date, symbol, note").eq("status", "skipped").order("deal_date", { ascending: false }).limit(1000)
     ]);
     ct.busy = false;
     if (q[0].error) { $("ct-total-s").textContent = "Couldn't load the book: " + q[0].error.message; return; }
     ct.cfg = q[0].data; ct.pos = q[1].data || []; ct.tdays = (q[9] && q[9].data) || [];
+    ct.cap = (q[10] && q[10].data) || []; ct.sh = (q[11] && q[11].data) || []; ct.skips = (q[12] && q[12].data) || [];
     // Benchmark is the Nifty 500 TRI, approximated (as in the IPS) by the price index plus 1.3% a year in dividends
     var yld = Number((ct.cfg || {}).tri_yield || 0.013);
     ct.daily = (q[2].data || []).map(function (x) { if (x.nifty500) { x.n500raw = Number(x.nifty500); x.nifty500 = x.n500raw * Math.pow(1 + yld, (new Date(x.d) - new Date("2026-01-01")) / (365.25 * 864e5)); } return x; }); ct.sigs = q[3].data || []; ct.famRows = (q[4].data || []).filter(function (f, i, all) { return all.findIndex(function (g) { return g.family === f.family; }) === i; }); ct.fams = ct.famRows.map(function (x) { return x.family; }); ct.run = (q[5].data || [])[0] || null; ct.adds = q[6].data || []; ct.sec = {}; (q[7].data || []).forEach(function (x) { ct.sec[x.symbol] = x.sector; });
@@ -5090,7 +5111,9 @@
   function ctSigned(v) { return (v >= 0 ? "+" : "−") + inr.format(Math.abs(v)); }
   function ctCr(v) { return "₹" + (v / 1e7).toFixed(v >= 1e9 ? 0 : 1) + " Cr"; }
   function renderCopy() {
-    var c = ct.cfg || { start_capital: 200000, max_open: 25, pos_pct: 0.04, start_date: null }, start = Number(c.start_capital);
+    var c = ct.cfg || { start_capital: 250000, max_open: 25, pos_pct: 0.04, start_date: null };
+    // Live capital = the stages recorded so far (IPS section 15); returns are measured on unit value so deposits don't count as gains
+    var start = ct.cap.length ? ct.cap.reduce(function (a, x) { return a + Number(x.amount); }, 0) : Number(c.start_capital);
     // Tracking starts on the day the first Kite buy executes; before that there's no book history to show
     var trackFrom = ct.pos.reduce(function (a, p) { return !a || p.entry_date < a ? p.entry_date : a; }, null);
     var open = ct.pos.filter(function (p) { return p.status === "open"; }), closed = ct.pos.filter(function (p) { return p.status === "closed"; });
@@ -5102,12 +5125,15 @@
     var n5 = {}; days.forEach(function (x) { if (x.nifty500) n5[x.d] = Number(x.nifty500); });
     var n0 = days.find(function (x) { return x.nifty500; }), nl = days.slice().reverse().find(function (x) { return x.nifty500; });
     var nRet = n0 && nl ? Number(nl.nifty500) / Number(n0.nifty500) - 1 : null;
-    var peak = start, dd = 0; days.forEach(function (x) { var e = Number(x.equity); if (e > peak) peak = e; dd = Math.min(dd, e / peak - 1); });
+    var uvOf = function (x) { return x.unit_value != null ? Number(x.unit_value) : Number(x.equity) / start * 100; };
+    var peak = 100, dd = 0; days.forEach(function (x) { var e = uvOf(x); if (e > peak) peak = e; dd = Math.min(dd, e / peak - 1); });
+    var uvNow = last ? uvOf(last) : 100, uvRet = uvNow / 100 - 1;
+    ct.eqNow = eq; ct.uvNow = uvNow;
     var wins = closed.filter(function (p) { return Number(p.pnl) > 0; }).length;
     // The IPS paper book (shadow): takes every signal, never paused; its peak decides when a paused book resumes
     var shRows = (ct.tdays || []).filter(function (x) { return x.shadow_equity != null; }), shLast = shRows[shRows.length - 1];
     var shEq = shLast ? Number(shLast.shadow_equity) : null, shOpen = shLast ? shLast.shadow_open : 0, shPeak = shRows.reduce(function (a, x) { return Math.max(a, Number(x.shadow_equity)); }, 0), shDd = shEq != null && shPeak ? shEq / shPeak - 1 : 0;
-    var curDd = last && peak ? Number(last.equity) / peak - 1 : 0;
+    var curDd = last && peak ? uvOf(last) / peak - 1 : 0;
     // trade-level excess over Nifty 500 for closed trades (where both index closes are on file)
     closed.forEach(function (p) { var a = n5[p.entry_date], b = n5[p.exit_date]; p._ret = Number(p.exit_price) / Number(p.entry_price) - 1; p._ex = a && b ? p._ret - (b / a - 1) : null; });
     var exs = closed.filter(function (p) { return p._ex != null; }), avgEx = exs.length ? exs.reduce(function (a, p) { return a + p._ex; }, 0) / exs.length : null;
@@ -5127,35 +5153,58 @@
     var k = function (l, a, d, cls) { return '<div><div class="l">' + l + '</div><div class="a ' + (cls || "") + '">' + a + '</div><div class="d">' + (d || "") + "</div></div>"; };
     $("ct-kpis").innerHTML =
       k("Total profit / loss", ctSigned(tot), "realised + unrealised, after costs", tot >= 0 ? "pos" : "neg") +
-      k("Net profit %", ctPct(tot / start, 2), "on the ₹" + (start / 1e5).toFixed(0) + " lakh capital · " + (deployed ? ctPct(tradePnl / deployed, 2) + " on money put into trades" : "no trades yet"), tot >= 0 ? "pos" : "neg") +
+      k("Return on unit value", ctPct(uvRet, 2), "unit value " + uvNow.toFixed(2) + " (100 at the start) · ₹" + (start / 1e5).toFixed(1).replace(/\.0$/, "") + " lakh put in so far · " + (deployed ? ctPct(tradePnl / deployed, 2) + " on money put into trades" : "no trades yet"), tot >= 0 ? "pos" : "neg") +
       k("XIRR", xirr == null ? "–" : ctPct(xirr), xirr == null ? "needs at least one trade" : "a year, on money put into trades" + (spanDays < 90 ? " · jumpy for the first 3 months" : ""), xirr == null ? "" : xirr >= 0 ? "pos" : "neg") +
       k("Realised", ctSigned(real), closed.length + " closed trade" + (closed.length === 1 ? "" : "s"), real >= 0 ? "pos" : "neg") +
       k("Unrealised", ctSigned(unreal), "on " + open.length + " open", unreal >= 0 ? "pos" : "neg") +
       k("Cash free", inr.format(cash), "next position ≈ " + inr.format(Number(c.pos_pct) * eq)) +
       k("Open positions", open.length + " / " + c.max_open, "cost " + inr.format(cost) + " · now " + inr.format(inv)) +
       k("Win rate", closed.length ? Math.round(wins / closed.length * 100) + "%" : "–", closed.length ? wins + " of " + closed.length + " closed in profit" : "no closed trades yet") +
-      k("Max drawdown", dd ? ctPct(dd) : "–", "from the book's highest value", dd < -0.15 ? "neg" : "") +
-      k("Nifty 500 TRI since first buy", nRet == null ? "–" : ctPct(nRet), nRet == null ? "objective: TRI + 5 pts a year" : "book " + ctPct(tot / start) + " · " + (tot / start - nRet >= 0 ? "ahead by " : "behind by ") + Math.abs((tot / start - nRet) * 100).toFixed(1) + " pts · objective TRI + 5 pts a year") +
+      k("Max drawdown", dd ? ctPct(dd) : "–", "on unit value, from its highest", dd < -0.15 ? "neg" : "") +
+      k("Nifty 500 TRI since first buy", nRet == null ? "–" : ctPct(nRet), nRet == null ? "objective: TRI + 5 pts a year" : "book " + ctPct(uvRet) + " · " + (uvRet - nRet >= 0 ? "ahead by " : "behind by ") + Math.abs((uvRet - nRet) * 100).toFixed(1) + " pts · objective TRI + 5 pts a year") +
       k("Paper book", shEq == null ? "–" : inr.format(shEq), shEq == null ? "starts " + fmtDate(c.shadow_start || "2026-12-07") + " with " + inr.format(Number(c.shadow_capital || 200000)) : ctPct(shEq / Number(c.shadow_capital || 200000) - 1) + " · " + shOpen + " open · " + (shDd < -0.0005 ? ctPct(shDd) + " from its peak" : "at its peak"), shEq == null ? "" : shEq >= Number(c.shadow_capital || 200000) ? "pos" : "neg") +
       k("Average excess per trade", avgEx == null ? "–" : ctPct(avgEx), "closed trades vs Nifty 500 over the same days", avgEx == null ? "" : avgEx >= 0 ? "pos" : "neg") +
       k("Last refresh", ct.run ? new Date(ct.run.at).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "numeric", minute: "2-digit" }) : "–", ct.run ? (ct.run.ok ? "ran fine" : "had a problem") : "waiting for the first run", ct.run && !ct.run.ok ? "neg" : "");
 
-    // Review gates from the findings
-    var months = trackFrom ? (new Date(todayISO()) - new Date(trackFrom)) / (30.44 * 864e5) : 0, hs = closed.filter(function (p) { return p.exit_reason === "Hard stop"; }).length, hsShare = closed.length ? hs / closed.length : 0;
+    // Review gates (IPS section 12) are judged on the paper book: the first review is after 25 closed paper trades or
+    // 6 months. The drawdown gate is the live book's unit value.
+    var yld = Number(c.tri_yield || 0.013), tri = {};
+    (ct.tdays || []).forEach(function (x) { if (x.nifty500) tri[x.d] = Number(x.nifty500) * Math.pow(1 + yld, (new Date(x.d) - new Date("2026-01-01")) / (365.25 * 864e5)); });
+    var pc = (ct.sh || []).filter(function (p) { return p.status === "closed"; });
+    pc.forEach(function (p) { var a = tri[p.entry_date], b = tri[p.exit_date]; p._ret = Number(p.exit_price) / Number(p.entry_price) - 1; p._ex = a && b ? p._ret - (b / a - 1) : null; });
+    var pex = pc.filter(function (p) { return p._ex != null; }), pAvgEx = pex.length ? pex.reduce(function (a, p) { return a + p._ex; }, 0) / pex.length : null;
+    var shStart = c.shadow_start || "2026-12-07", months = Math.max(0, (new Date(todayISO()) - new Date(shStart)) / (30.44 * 864e5));
+    var hs = pc.filter(function (p) { return p.exit_reason === "Hard stop"; }).length, hsShare = pc.length ? hs / pc.length : 0;
+    var d60 = pc.filter(function (p) { return p.exit_reason === "Day-60 check"; }).length, d60Share = pc.length ? d60 / pc.length : 0;
     var pill = function (cls, t) { return '<span class="ct-pill ' + cls + '">' + t + "</span>"; };
-    var d60 = closed.filter(function (p) { return p.exit_reason === "Day-60 check"; }).length, d60Share = closed.length ? d60 / closed.length : 0;
-    var g1 = closed.length >= 25 || months >= 6 ? pill("watch", "Review due") : pill("ok", "Not yet");
-    var g2 = !closed.length ? pill("ok", "–") : hsShare > 0.3 ? (closed.length >= 25 ? pill("stop", "Stop") : pill("watch", "Watch")) : pill("ok", "OK");
-    var g3 = avgEx == null ? pill("ok", "–") : avgEx < 0 ? pill(exs.length >= 40 ? "stop" : "watch", exs.length >= 40 ? "Stop" : "Watch") : pill("ok", "OK");
+    var reviewDue = pc.length >= 25 || months >= 6;
+    var b2 = pc.length >= 25 && hsShare > 0.3, b3 = pex.length >= 40 && pAvgEx < 0, b4 = !!c.paused || curDd <= -0.2, b5 = pc.length > 0 && d60Share > 0.4;
+    ct.gatesOk = !(b2 || b3 || b4 || b5); ct.reviewDue = reviewDue;
+    var g1 = reviewDue ? pill("watch", "Review due") : pill("ok", "Not yet");
+    var g2 = !pc.length ? pill("ok", "–") : b2 ? pill("stop", "Stop") : hsShare > 0.3 ? pill("watch", "Watch") : pill("ok", "OK");
+    var g3 = pAvgEx == null ? pill("ok", "–") : b3 ? pill("stop", "Stop") : pAvgEx < 0 ? pill("watch", "Watch") : pill("ok", "OK");
     var g4 = c.paused ? pill("stop", "Paused") : curDd <= -0.15 ? pill("watch", "Watch") : pill("ok", "OK");
-    var g5 = !closed.length ? pill("ok", "–") : d60Share > 0.4 ? pill("watch", "Review") : pill("ok", "OK");
+    var g5 = !pc.length ? pill("ok", "–") : b5 ? pill("watch", "Review") : pill("ok", "OK");
     $("ct-gates").innerHTML =
       (c.paused ? '<div class="ct-pause"><b>New buys are paused</b> since ' + fmtDate(c.paused_since) + ": the book fell 20% below its peak. Open positions keep their stops. Buying resumes when the paper book is back within 10% of its own peak (now " + (shDd < -0.0005 ? ctPct(shDd) + " from it" : "at its peak") + ").</div>" : "") +
-      "<div>" + g1 + "<b>First review</b><br>" + closed.length + " of 25 closed trades · " + Math.max(0, months).toFixed(1) + " of 6 months · no rule changes before it</div>" +
-      "<div>" + g2 + "<b>Hard stops</b><br>" + hs + " of " + closed.length + " exits (" + Math.round(hsShare * 100) + "%) · about 25% expected · stop and review above 30% after 25 exits</div>" +
-      "<div>" + g3 + "<b>Excess vs Nifty 500</b><br>" + (avgEx == null ? "no closed trades yet" : ctPct(avgEx, 2) + " average over " + exs.length + " trades") + " · stop the strategy if negative after 40</div>" +
-      "<div>" + g4 + "<b>Drawdown</b><br>" + (curDd < -0.0005 ? ctPct(curDd) + " from the peak" : "at the peak") + " (unit value) · worst in backtest −19.5% · new buys pause at −20%</div>" +
-      "<div>" + g5 + "<b>Day-60 exits</b><br>" + d60 + " of " + closed.length + " exits (" + Math.round(d60Share * 100) + "%) · about 26% expected · review signal quality above 40%</div>";
+      "<div>" + g1 + "<b>First review</b><br>" + pc.length + " of 25 closed paper trades · " + months.toFixed(1) + " of 6 months · no rule changes before it</div>" +
+      "<div>" + g2 + "<b>Hard stops</b> (paper)<br>" + hs + " of " + pc.length + " exits (" + Math.round(hsShare * 100) + "%) · about 25% expected · stop and review above 30% after 25 exits</div>" +
+      "<div>" + g3 + "<b>Excess vs Nifty 500 TRI</b> (paper)<br>" + (pAvgEx == null ? "no closed trades yet" : ctPct(pAvgEx, 2) + " average over " + pex.length + " trades") + " · stop the strategy if negative after 40</div>" +
+      "<div>" + g4 + "<b>Drawdown</b> (live)<br>" + (curDd < -0.0005 ? ctPct(curDd) + " from the peak" : "at the peak") + " on unit value · worst in backtest −19.5% · new buys pause at −20%</div>" +
+      "<div>" + g5 + "<b>Day-60 exits</b> (paper)<br>" + d60 + " of " + pc.length + " exits (" + Math.round(d60Share * 100) + "%) · about 26% expected · review signal quality above 40%</div>";
+    ctGatesText = [["First review", reviewDue ? "due" : "not yet"], ["Hard stops", !pc.length ? "–" : b2 ? "breached" : "OK"], ["Excess vs TRI", pAvgEx == null ? "–" : b3 ? "breached" : "OK"], ["Drawdown", c.paused ? "paused" : "OK"], ["Day-60 exits", !pc.length ? "–" : b5 ? "review" : "OK"]];
+
+    // Review comparisons on closed paper trades (IPS section 12): add-ons vs first buys, tier 1 vs the rest, bulk vs block
+    var grp = function (lbl, arr) { var n = arr.length, r = n ? arr.reduce(function (a, p) { return a + p._ret; }, 0) / n : null, ex = arr.filter(function (p) { return p._ex != null; }), e = ex.length ? ex.reduce(function (a, p) { return a + p._ex; }, 0) / ex.length : null, w = arr.filter(function (p) { return Number(p.pnl) > 0; }).length;
+      return "<tr><td>" + lbl + '</td><td class="num">' + n + '</td><td class="num">' + (r == null ? "–" : ctPct(r)) + '</td><td class="num">' + (e == null ? "–" : ctPct(e)) + '</td><td class="num">' + (n ? Math.round(w / n * 100) + "%" : "–") + "</td></tr>"; };
+    $("ct-review").innerHTML = '<table class="ct-t"><thead><tr><th>Group</th><th class="num">Closed</th><th class="num">Avg return</th><th class="num">Avg excess vs TRI</th><th class="num">Win rate</th></tr></thead><tbody>' +
+      grp("First positions", pc.filter(function (p) { return !(Number(p.add_no) > 1); })) + grp("Add-ons", pc.filter(function (p) { return Number(p.add_no) > 1; })) +
+      grp("Tier 1 houses", pc.filter(function (p) { return Number(p.tier) === 1; })) + grp("Other houses", pc.filter(function (p) { return Number(p.tier) !== 1; })) +
+      grp("Bulk deals", pc.filter(function (p) { return !/block/.test(p.kinds || ""); })) + grp("Block deals", pc.filter(function (p) { return /block/.test(p.kinds || ""); })) +
+      '</tbody></table><p class="muted" style="margin-top:6px">' + (pc.length ? "" : "Fills in as paper trades close. ") + "The two sizing factors on watch (entries near the 52-week high, repeat buys by the same house) aren't tracked here yet.</p>";
+
+    renderCapital(c);
+    renderReportMonths();
 
     ctEquityChart(trackFrom ? days.filter(function (x) { return x.d >= trackFrom; }) : [], start, n0, trackFrom);
     // Open positions by sector, at the last close
@@ -5207,6 +5256,9 @@
     var st2 = { entered: '<span class="imp-tag new">Bought</span>', skipped: '<span class="imp-tag">Skipped</span>', pending: '<span class="imp-tag nf">Buying at next open</span>' };
     // Our side of each signal: the fill and that day's range once bought; before that, the expected range and size
     var nextSize = Number(c.pos_pct) * eq;
+    // IPS section 7, step 7: keep the cash for the next buys in the trading account
+    var due = ct.sigs.filter(function (x) { return x.status === "pending" && ctEntryDay(x).state !== "past" && !(ct.gtt && ct.gtt[x.id]); }).length;
+    $("ct-fund").textContent = due ? "Cash to have in your Kite account for the next buys: about " + inr.format(due * nextSize) + " (" + due + " × 4% of the book). Move it by UPI the evening before." : "";
     // Signals not yet bought: waiting for the next open first, then skipped, newest first within each
     var sigRows = ct.sigs.filter(function (x) { return x.status === "pending"; }).sort(function (a, b) { return (a.status === "pending" ? 0 : 1) - (b.status === "pending" ? 0 : 1) || (a.deal_date < b.deal_date ? 1 : a.deal_date > b.deal_date ? -1 : b.id - a.id); });
     $("ct-sigs").innerHTML = sigRows.length ? head([[""], ["Stock"], ["Fund house"], ["Deal price", 1], ["Buy limit", 1], ["Qty", 1], ["Live", 1], [""]]) + "<tbody>" + sigRows.map(function (x) {
@@ -5226,6 +5278,86 @@
     var t1 = ct.famRows.filter(function (f) { return Number(f.tier) === 1; }).map(function (f) { return f.family; }), t2 = ct.famRows.filter(function (f) { return Number(f.tier) !== 1; }).map(function (f) { return f.family; });
     $("ct-fam-list").innerHTML = ct.famRows.length ? "<b>Tier 1 (" + t1.length + "):</b> " + esc(t1.join(", ")) + ".<br><b>Tier 2 (" + t2.length + "):</b> " + esc(t2.join(", ")) + ". The list is refreshed each January." : "";
   }
+  var ctGatesText = [];
+  function addMonths(d, n) { var t = new Date(d + "T00:00:00"); t.setMonth(t.getMonth() + n); return t.toISOString().slice(0, 10); }
+  // IPS section 15: four stages of ₹2.5 lakh, one a quarter, each needing the previous one and its checks
+  function renderCapital(c) {
+    var amt = Number(c.stage_amount || 250000), gap = Number(c.stage_gap_months || 3), today = todayISO(), rows = "", next = null;
+    var fills = (ct.pos || []).filter(function (p) { return p.source === "kite" && Number(p.model_price) > 0; });
+    var gapAvg = fills.length ? fills.reduce(function (a, p) { return a + Math.abs(Number(p.entry_price) / Number(p.model_price) - 1); }, 0) / fills.length : null;
+    var s1 = ct.cap.find(function (x) { return Number(x.stage) === 1; });
+    for (var i = 1; i <= 4; i++) {
+      var f = ct.cap.find(function (x) { return Number(x.stage) === i; }), prev = ct.cap.find(function (x) { return Number(x.stage) === i - 1; });
+      var when = i === 1 ? "After the paper review passes" : prev ? "From " + fmtDate(addMonths(prev.d, gap)) : gap + " months after stage " + (i - 1);
+      var checks = [];
+      if (i === 1) checks.push(["Paper review passed (section 12 gates on paper)", null]);
+      else {
+        checks.push(["Stage " + (i - 1) + " funded" + (prev ? "" : ""), !!prev]);
+        checks.push([gap + " months since stage " + (i - 1), !!prev && today >= addMonths(prev.d, gap)]);
+        checks.push(["No gate breached", !!ct.gatesOk]);
+        checks.push(["Book not paused", !c.paused]);
+        checks.push(["Live fills within 0.5% of the model on average" + (gapAvg == null ? " (no fills yet)" : " (now " + (gapAvg * 100).toFixed(2) + "%)"), gapAvg != null && gapAvg <= 0.005]);
+        if (i === 4) checks.push(["First live six-monthly review passed (due " + (s1 ? fmtDate(addMonths(s1.d, 6)) : "–") + ")", !!s1 && today >= addMonths(s1.d, 6)]);
+      }
+      var ok = checks.every(function (x) { return x[1] !== false; });
+      if (!f && !next) next = { i: i, ok: ok };
+      var st = f ? '<span class="pos">Funded ' + fmtDate(f.d) + "</span>" :
+        next && next.i === i ? (ok ? '<button class="primary ct-buy" type="button" data-stage="' + i + '">Record ₹' + (amt / 1e5).toFixed(1).replace(/\.0$/, "") + ' lakh</button>' : '<span class="muted">Waiting on the checks</span>') : '<span class="muted">Later</span>';
+      rows += "<tr><td><b>Stage " + i + '</b></td><td class="num">' + inr.format(f ? Number(f.amount) : amt) + "</td><td>" + (f ? fmtDate(f.d) : when) + "</td><td>" +
+        (f ? '<span class="muted">' + (i === 1 ? "Started early, by your choice" : "Checks met when recorded") + "</span>" : checks.map(function (x) { return (x[1] === false ? '<span class="neg">✕</span> ' : x[1] ? '<span class="pos">✓</span> ' : "· ") + esc(x[0]); }).join("<br>")) + "</td><td>" + st + "</td></tr>";
+    }
+    $("ct-cap").innerHTML = '<thead><tr><th>Stage</th><th class="num">Amount</th><th>When</th><th>Checks</th><th></th></tr></thead><tbody>' + rows + "</tbody>";
+    var tot = ct.cap.reduce(function (a, x) { return a + Number(x.amount); }, 0);
+    $("ct-cap-s").textContent = "In the book so far: " + inr.format(tot) + " of " + inr.format(4 * amt) + ". If a stage fails its checks, the money waits in savings and the stage is retried the next quarter. Existing positions aren't resized when a stage lands: new signals are sized at 4% of the larger book. Withdrawals only at the six-monthly reviews.";
+  }
+  document.addEventListener("click", async function (e) {
+    var b = e.target.closest("[data-stage]"); if (!b) return;
+    var i = Number(b.dataset.stage), amt = Number((ct.cfg || {}).stage_amount || 250000), uv = Number(ct.uvNow || 100);
+    if (!confirm("Record stage " + i + ": " + inr.format(amt) + " added to the book today? Do this once the money is in your Kite account. It buys " + (amt / uv).toFixed(2) + " units at today's unit value of " + uv.toFixed(2) + ".")) return;
+    b.disabled = true;
+    var r = await sb.from("ct_capital").insert({ d: todayISO(), amount: amt, units: Math.round(amt / uv * 1e4) / 1e4, stage: i, note: "Recorded from the dashboard" });
+    if (r.error) { toast("Couldn't record it: " + r.error.message); b.disabled = false; return; }
+    toast("Stage " + i + " recorded."); await loadCopy();
+  });
+  // IPS section 18: monthly report
+  function renderReportMonths() {
+    var sel = $("ct-rep-m"), cur = sel.value, from = "2026-12", now = todayISO().slice(0, 7), ms = [];
+    for (var m = from; m <= now; m = (function (k) { var y = +k.slice(0, 4), mo = +k.slice(5) + 1; if (mo > 12) { mo = 1; y++; } return y + "-" + String(mo).padStart(2, "0"); })(m)) ms.push(m);
+    sel.innerHTML = ms.reverse().map(function (m) { return '<option value="' + m + '">' + new Date(m + "-01T00:00:00").toLocaleDateString("en-IN", { month: "long", year: "numeric" }) + "</option>"; }).join("");
+    if (cur && ms.indexOf(cur) >= 0) sel.value = cur;
+    renderReport(sel.value);
+  }
+  function renderReport(m) {
+    var c = ct.cfg || {}, yld = Number(c.tri_yield || 0.013), end = m + "-31", days = ct.daily || [];
+    var uv = function (x) { return x.unit_value != null ? Number(x.unit_value) : null; };
+    var before = days.filter(function (x) { return x.d < m + "-01" && uv(x) != null; }).slice(-1)[0], inM = days.filter(function (x) { return x.d.slice(0, 7) === m && uv(x) != null; }), last = inM[inM.length - 1];
+    var u0 = before ? uv(before) : 100, u1 = last ? uv(last) : null;
+    var t = (ct.tdays || []).filter(function (x) { return x.nifty500; }), triAt = function (x) { return Number(x.nifty500) * Math.pow(1 + yld, (new Date(x.d) - new Date("2026-01-01")) / (365.25 * 864e5)); };
+    var tb = t.filter(function (x) { return x.d < m + "-01"; }).slice(-1)[0], te = t.filter(function (x) { return x.d <= end; }).slice(-1)[0], firstLive = days.find(function (x) { return uv(x) != null; }), t0 = firstLive && t.find(function (x) { return x.d >= firstLive.d; });
+    var peak = 100; days.forEach(function (x) { if (uv(x) != null && x.d <= end) peak = Math.max(peak, uv(x)); });
+    var open = (ct.pos || []).filter(function (p) { return p.status === "open"; }), closedM = (ct.pos || []).filter(function (p) { return p.status === "closed" && String(p.exit_date).slice(0, 7) === m; });
+    var sk = {}; (ct.skips || []).filter(function (x) { return String(x.deal_date).slice(0, 7) === m; }).forEach(function (x) {
+      var n = String(x.note || ""), r = /book full/i.test(n) ? "Book full" : /no add|isn't in profit/i.test(n) ? "Add-on refused (first position not in profit)" : /too small/i.test(n) ? "Too small to buy one share" : /series/i.test(n) ? "Trade-to-trade or surveillance series" : /paused/i.test(n) ? "Book paused" : /already \d+ positions/i.test(n) ? "Already 3 positions in the stock" : /next trading day|entry day|not bought/i.test(n) ? "Not bought on its entry day" : /cancel/i.test(n) ? "Buy GTT cancelled" : /rejected|funds/i.test(n) ? "Order rejected" : "Other";
+      sk[r] = (sk[r] || 0) + 1; });
+    var fills = (ct.pos || []).filter(function (p) { return String(p.entry_date).slice(0, 7) === m && Number(p.model_price) > 0; });
+    var gap = fills.length ? fills.reduce(function (a, p) { return a + (Number(p.entry_price) / Number(p.model_price) - 1); }, 0) / fills.length : null;
+    var capM = (ct.cap || []).filter(function (x) { return String(x.d).slice(0, 7) === m; }).reduce(function (a, x) { return a + Number(x.amount); }, 0);
+    var shM = (ct.tdays || []).filter(function (x) { return x.shadow_equity != null; }), sb0 = shM.filter(function (x) { return x.d < m + "-01"; }).slice(-1)[0], sb1 = shM.filter(function (x) { return x.d <= end; }).slice(-1)[0];
+    var line = function (l, v) { return "<div><span>" + l + "</span>" + v + "</div>"; };
+    $("ct-report").innerHTML = '<div class="ct-detgrid">' +
+      line("Unit value", u1 == null ? "no live history yet" : u1.toFixed(2) + " · month " + ctPct(u1 / u0 - 1, 2) + " · since inception " + ctPct(u1 / 100 - 1, 2)) +
+      line("Nifty 500 TRI", te ? (tb ? "month " + ctPct(triAt(te) / triAt(tb) - 1, 2) : "") + (t0 ? (tb ? " · " : "") + "since the first live buy " + ctPct(triAt(te) / triAt(t0) - 1, 2) : "") : "–") +
+      line("Current drawdown", u1 == null ? "–" : (u1 / peak - 1 < -0.0005 ? ctPct(u1 / peak - 1) : "at the peak") + " (pause at −20%)") +
+      line("Paper book", sb1 ? inr.format(Number(sb1.shadow_equity)) + (sb0 ? " · month " + ctPct(Number(sb1.shadow_equity) / Number(sb0.shadow_equity) - 1, 2) : "") : "starts " + fmtDate(c.shadow_start || "2026-12-07")) +
+      line("Review gates", ctGatesText.map(function (g) { return g[0] + ": " + g[1]; }).join(" · ")) +
+      line("Live fills vs model", gap == null ? "no fills this month" : ctPct(gap, 2) + " average gap to the day's open over " + fills.length + " fill" + (fills.length === 1 ? "" : "s")) +
+      line("Capital added", capM ? inr.format(capM) : "none") +
+      line("Skipped signals", Object.keys(sk).length ? Object.keys(sk).map(function (k) { return k + " " + sk[k]; }).join(" · ") : "none") +
+      "</div>" +
+      '<h4 style="margin:12px 0 6px">Open positions</h4>' + (open.length ? '<table class="ct-t"><thead><tr><th>Stock</th><th class="num">Entry</th><th class="num">Stop</th><th class="num">Days held</th></tr></thead><tbody>' + open.map(function (p) { return "<tr><td>" + esc(p.symbol) + '</td><td class="num">' + inr2.format(p.entry_price) + " · " + fmtDate(p.entry_date) + '</td><td class="num">' + inr2.format(p.stop) + '</td><td class="num">' + p.days_held + "</td></tr>"; }).join("") + "</tbody></table>" : '<p class="muted">None.</p>') +
+      '<h4 style="margin:12px 0 6px">Closed this month</h4>' + (closedM.length ? '<table class="ct-t"><thead><tr><th>Stock</th><th>Exit</th><th>Reason</th><th class="num">P&amp;L</th></tr></thead><tbody>' + closedM.map(function (p) { return "<tr><td>" + esc(p.symbol) + "</td><td>" + fmtDate(p.exit_date) + " at " + inr2.format(p.exit_price) + "</td><td>" + esc(p.exit_reason) + '</td><td class="num ' + (Number(p.pnl) >= 0 ? "pos" : "neg") + '">' + ctSigned(Number(p.pnl)) + "</td></tr>"; }).join("") + "</tbody></table>" : '<p class="muted">None.</p>');
+  }
+  $("ct-rep-m").addEventListener("change", function () { renderReport(this.value); });
   function ctTick(v, sym) { return ctSnap(v, ctTk(sym), "r"); }
   // Each stock's own tick size from Kite (0.01 / 0.05 / 0.10 …); 0.05 until it's known
   function ctTk(sym) { return (sym && kt && kt.ticks && kt.ticks[sym]) || 0.05; }
@@ -5295,10 +5427,11 @@
       var off = !liveK || (g && !changed);
       el.innerHTML = '<button class="primary ct-buy' + (g && !changed ? " frozen" : "") + (changed ? " warn" : "") + '" type="button" data-sl="' + p.id + '"' + (off ? ' disabled title="' + esc(g && !changed ? "Placed on Kite. Unlocks when the book's stop changes." : why) + '"' : ' title="' + (changed ? "Book stop moved from " + inr2.format(placedAt) + " to " + inr2.format(stop) : "Place a stop-loss GTT at " + inr2.format(stop)) + '"') + ">" + label + "</button>";
       var info = document.querySelector('.ct-slinfo[data-pos="' + p.id + '"]');
-      if (info) info.innerHTML = g ? "Kite SL " + inr2.format(g.trigger_price) + " · " + g.qty + " shares · limit " + inr2.format(g.limit_price) + (g.trigger_id ? " · GTT #" + g.trigger_id : "") + (changed ? ' · <span class="neg">book stop moved from ' + inr2.format(placedAt) + " to " + inr2.format(stop) + "</span>" : "") : "Not placed on Kite yet";
+      if (info) info.innerHTML = g ? "Kite SL " + inr2.format(g.trigger_price) + " · " + g.qty + " shares · limit " + inr2.format(g.limit_price) + (g.trigger_id ? " · GTT #" + g.trigger_id : "") + (changed ? ' · <span class="neg">book stop moved from ' + inr2.format(placedAt) + " to " + inr2.format(stop) + "</span>" : "") +
+        (g.created_at && (Date.now() - new Date(g.created_at)) / 864e5 > 330 ? ' · <span class="neg">GTT placed ' + fmtDate(String(g.created_at).slice(0, 10)) + ": Zerodha GTTs lapse after a year, renew it</span>" : "") : "Not placed on Kite yet";
     });
     // Buy buttons, buy limit and live prices (row) + order details (panel)
-    var paused = !!(ct.cfg && ct.cfg.paused), nextSize = Number((ct.cfg || {}).pos_pct || 0.04) * Number(((ct.daily || []).slice(-1)[0] || {}).equity || (ct.cfg || {}).start_capital || 200000);
+    var paused = !!(ct.cfg && ct.cfg.paused), nextSize = Number((ct.cfg || {}).pos_pct || 0.04) * Number(ct.eqNow || (ct.cfg || {}).start_capital || 250000);
     document.querySelectorAll(".ct-buyslot").forEach(function (el) {
       var x = ctPending().find(function (y) { return String(y.id) === el.dataset.sig; }); if (!x) { el.innerHTML = ""; return; }
       var g = ct.gtt && ct.gtt[x.id], p = kt.prices[x.symbol], L = ctLimit(x), ed = ctEntryDay(x), live = st && st.live, mkt = marketOpenIST();
@@ -5380,7 +5513,7 @@
     var trig = ctSnap(ltp * 1.0026, tk, "c"); if (trig > L.lim) trig = ctSnap(Math.min(L.lim, ltp * 0.9974), tk, "f");
     kt.cur = { mode: "buy", id: id, lim: L.lim, ltp: ltp };
     $("gtt-h").textContent = "Buy GTT for " + x.symbol + " on Kite"; $("gtt-go").textContent = "Place GTT on Kite";
-    var nextSize = Number((ct.cfg || {}).pos_pct || 0.04) * Number(((ct.daily || []).slice(-1)[0] || {}).equity || (ct.cfg || {}).start_capital || 200000);
+    var nextSize = Number((ct.cfg || {}).pos_pct || 0.04) * Number(ct.eqNow || (ct.cfg || {}).start_capital || 250000);
     $("gtt-top").innerHTML = "<b>" + esc(x.symbol) + "</b> · opened at " + inr2.format(L.open) + " (" + esc(L.src) + ") · live " + inr2.format(ltp) + " (" + esc(p.src) + ") · tick ₹" + tk + " · following " + esc(x.family) +
       "<br>Buy limit (open + 1%): <b>" + inr2.format(L.lim) + "</b> · size 4% of the book ≈ " + inr.format(nextSize);
     $("gtt-trig-l").hidden = false; $("gtt-trig").value = trig.toFixed(2); $("gtt-trig").max = L.lim; $("gtt-trig").removeAttribute("min"); $("gtt-trig").step = tk;
@@ -5429,7 +5562,8 @@
     if (!from) { box.innerHTML = '<div class="ct-empty">No buys executed yet. The chart starts tracking from the day your first Kite order fills.</div>'; return; }
     if (days.length < 2) { box.innerHTML = '<div class="ct-empty">First buy on ' + fmtDate(from) + '. The line appears after two trading days.</div>'; return; }
     var W = 1100, H = 240, L = 58, R = 16, T = 12, B = 26, iw = W - L - R, ih = H - T - B, n = days.length;
-    var bk = days.map(function (x) { return Number(x.equity); }), nf = days.map(function (x) { return x.nifty500 && n0 ? start * Number(x.nifty500) / Number(n0.nifty500) : null; });
+    var uv0 = days[0] && days[0].unit_value != null ? Number(days[0].unit_value) : null;
+    var bk = days.map(function (x) { return uv0 && x.unit_value != null ? start * Number(x.unit_value) / uv0 : Number(x.equity); }), nf = days.map(function (x) { return x.nifty500 && n0 ? start * Number(x.nifty500) / Number(n0.nifty500) : null; });
     var all = bk.concat(nf.filter(function (v) { return v != null; })), mx = Math.max.apply(null, all), mn = Math.min.apply(null, all), pad = Math.max((mx - mn) * 0.12, start * 0.01);
     var top = mx + pad, bot = mn - pad, X = function (i) { return L + iw * (n === 1 ? 0.5 : i / (n - 1)); }, Y = function (v) { return T + ih * (top - v) / (top - bot); };
     var g = "";
