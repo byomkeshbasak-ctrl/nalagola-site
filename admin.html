@@ -836,7 +836,7 @@
       <div class="kpi"><div class="k">Expenses</div><div class="v" id="k-exp">–</div><div class="s" id="k-exp-s"></div></div>
       <div class="kpi"><div class="k">Purchases</div><div class="v" id="k-buy">–</div><div class="s" id="k-buy-s">Stock received at cost</div></div>
       <div class="kpi"><div class="k">Shop net profit</div><div class="v" id="k-net">–</div><div class="s"><span id="k-net-s">Gross profit − expenses</span></div></div>
-      <div class="kpi"><div class="k">Bar counter profit</div><div class="v" id="k-bar">–</div><div class="s" id="k-bar-s"></div></div>
+      <div class="kpi"><div class="k">Other income</div><div class="v" id="k-oi">–</div><div class="s" id="k-oi-s"></div></div>
       <div class="kpi profit"><div class="k">Total profit</div><div class="v" id="k-tot">–</div><div class="s" id="k-tot-s">Shop net profit + bar counter profit</div></div>
     </section>
 
@@ -2658,8 +2658,8 @@
     $("k-net").className = "v " + (net >= 0 ? "pos" : "neg");
     // Bar counter: selling value of goods given to the bar rep minus what they cost from the vendors
     var bSell = goods.reduce(function (a, g) { return a + g.qty * g.sell_price; }, 0), bCost = goods.reduce(function (a, g) { return a + g.qty * g.cost_price; }, 0), bar = bSell - bCost;
-    $("k-bar").textContent = inr.format(bar); $("k-bar").className = "v " + (bar >= 0 ? "pos" : "neg");
-    $("k-bar-s").textContent = goods.length ? "Selling " + inr.format(bSell) + " − cost " + inr.format(bCost) + " · margin " + pct(bar, bSell) : "No bar goods entered";
+    $("k-oi").textContent = inr.format(inc); $("k-oi").className = "v" + (inc > 0 ? " pos" : "");
+    $("k-oi-s").textContent = incs.length ? incs.length + " entr" + (incs.length === 1 ? "y" : "ies") + (all && nm > 1 ? " · avg " + inr.format(inc / nm) + "/month" : "") : "None " + (all ? "recorded yet" : "this month");
     var tot = net + bar;
     $("k-tot").textContent = inr.format(tot); $("k-tot").className = "v " + (tot >= 0 ? "pos" : "neg");
     $("k-tot-s").textContent = "Shop " + inr.format(net) + " + bar counter " + inr.format(bar) + (sales + bSell ? " · " + pct(tot, sales + bSell) + " of all sales" : "") + (all && nm > 1 ? " · avg " + inr.format(tot / nm) + "/month" : "");
