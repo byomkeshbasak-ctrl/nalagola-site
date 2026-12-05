@@ -61,6 +61,16 @@
   .tile.due-late { border-color: var(--red); box-shadow: 0 0 0 1px var(--red) inset, 0 0 18px rgba(224, 106, 106, 0.18); }
   .due-line { margin-top: 8px; padding: 6px 8px; border-radius: 8px; font-size: 0.74rem; line-height: 1.35; background: rgba(255, 255, 255, 0.04); color: var(--muted); }
   .due-line.ok { color: #8fcf9f; }
+  .rem { border: 1px solid rgba(224, 176, 74, 0.45); background: rgba(224, 176, 74, 0.06); border-radius: 14px; padding: 12px 16px; margin: 14px 0; }
+  .rem h3 { margin: 0 0 8px; font-size: 0.95rem; }
+  .rem ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .rem li { display: grid; grid-template-columns: 118px 1fr auto; gap: 12px; align-items: start; font-size: 0.86rem; }
+  .rem li .when { font-weight: 600; color: #e9c26a; font-size: 0.78rem; padding-top: 2px; }
+  .rem li.late .when { color: var(--red); }
+  .rem li .what small { display: block; color: var(--muted); font-size: 0.78rem; margin-top: 2px; }
+  .rem li .acts { display: flex; gap: 6px; white-space: nowrap; }
+  .rem li .acts button { padding: 4px 10px; min-height: 0; font-size: 0.76rem; border-radius: 8px; }
+  @media (max-width: 640px) { .rem li { grid-template-columns: 1fr; gap: 4px; } }
   .due-flag { margin-top: 8px; padding: 6px 8px; border-radius: 8px; font-size: 0.74rem; font-weight: 600; line-height: 1.35; background: rgba(224, 176, 74, 0.12); color: #e9c26a; }
   .tile.due-late .due-flag, .dtile.due-late .due-flag { background: rgba(224, 106, 106, 0.12); color: var(--red); }
   .dtile.due-soon { border-color: #e0b04a !important; box-shadow: 0 0 0 1px #e0b04a inset; }
@@ -1047,6 +1057,7 @@
         </div>
       </section>
 
+      <section class="rem" id="rem-dash" aria-label="Reminders" hidden></section>
       <div class="dash-grid dg-groups" id="dash-grid"></div>
 
       <section class="dg-card dg-wide" aria-labelledby="gr-title">
@@ -1714,6 +1725,7 @@
 
     <!-- ===== Copy trades (institutional copy-trading, paper book) ===== -->
     <section class="pane" id="pane-copy" role="tabpanel" aria-labelledby="tab-copy" hidden>
+      <section class="rem" id="rem-copy" aria-label="Reminders" hidden></section>
       <section class="card" aria-label="Institutional flow strategy">
         <div class="head">
           <div>
@@ -1897,6 +1909,7 @@
     renderIncome();
     ipsLoadDocs().then(function () { renderSIPS(); renderIPS(); });
     sipsCheck(false);
+    loadReminders();
   }
 
   // ---------- Month-by-month books ----------
@@ -5095,7 +5108,85 @@
     ct.gtt = {}; ct.sl = {}; (q[8].data || []).forEach(function (x) { if (x.kind === "sl") ct.sl[x.position_id] = x; else ct.gtt[x.signal_id] = x; });
     renderCopy();
     kiteRefresh();
+    loadReminders();
   }
+  // ---------- Reminders: Institutional flow to-dos from the IPS, shown from 7 days before each due date ----------
+  // Manual tasks get a Done button (kept in ct_reminders_done); the rest clear themselves when the work is recorded.
+  var remState = { busy: false, items: [] };
+  function remAddM(d, n) { var t = new Date(d + "T00:00:00"); var day = t.getDate(); t.setDate(1); t.setMonth(t.getMonth() + n); t.setDate(Math.min(day, new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate())); return isoD(t); }
+  function isoD(t) { return t.getFullYear() + "-" + String(t.getMonth() + 1).padStart(2, "0") + "-" + String(t.getDate()).padStart(2, "0"); }
+  function remAddD(d, n) { var t = new Date(d + "T00:00:00"); t.setDate(t.getDate() + n); return isoD(t); }
+  async function loadReminders() {
+    if (remState.busy) return; remState.busy = true;
+    try {
+      var q = await Promise.all([
+        sb.from("ct_config").select("shadow_start, stage_gap_months").eq("id", 1).maybeSingle(),
+        sb.from("ct_capital").select("d, stage").order("d"),
+        sb.from("ct_shadow").select("id", { count: "exact", head: true }).eq("status", "closed"),
+        sb.from("ct_gtt").select("id, kind, symbol, signal_id, created_at").eq("status", "placed"),
+        sb.from("ct_signals").select("id, symbol, deal_date").eq("status", "pending"),
+        sb.from("ct_tdays").select("d").order("d", { ascending: false }).limit(30),
+        sb.from("ct_reminders_done").select("key, done_at")
+      ]);
+      if (q[0].error) return;
+      var cfg = q[0].data || {}, cap = q[1].data || [], nClosed = q[2].count || 0, gtts = q[3].data || [], sigs = q[4].data || [], tdays = (q[5].data || []).map(function (x) { return x.d; }), done = {};
+      (q[6].data || []).forEach(function (x) { done[x.key] = x.done_at; });
+      var today = todayISO(), items = [], add = function (it) { if (!done[it.key] && today >= remAddD(it.due, -7)) items.push(it); };
+      // 1. Monthly report (IPS section 18): first week of each month, for the month just ended
+      for (var m = "2027-01"; m <= remAddM(today, 1).slice(0, 7); m = remAddM(m + "-01", 1).slice(0, 7)) {
+        var prevM = remAddM(m + "-01", -1).slice(0, 7), lbl = new Date(prevM + "-01T00:00:00").toLocaleDateString("en-IN", { month: "long", year: "numeric" });
+        add({ key: "report-" + prevM, due: m + "-07", manual: true, go: "copy", t: "Read the monthly report for " + lbl, d: "Unit value against the Nifty 500 TRI, drawdown, open positions and stops, closed trades, skipped signals, gate status, fill gaps and cash moved. Open Monthly report on the Institutional flow tab." });
+      }
+      // 2. January refresh of the qualifying fund houses (IPS sections 4 and 12)
+      for (var y = 2027; y <= +today.slice(0, 4) + 1; y++)
+        add({ key: "houses-" + y, due: y + "-01-07", manual: true, go: "copy", t: "Refresh the qualifying fund houses for " + y, d: "Add " + (y - 1) + "'s NSE bulk and block deal files and bhavcopy prices, check inst.py for new names, rebuild the scorecard (8+ completed copyable buys, hedge funds out, top 15 as tier 1), then send me the scorecard and inst.py." });
+      // 3. First paper review (IPS section 12): 25 closed paper trades or 6 months, whichever comes first
+      var shStart = cfg.shadow_start || "2026-12-07", rev1 = nClosed >= 25 ? today : remAddM(shStart, 6);
+      add({ key: "review-first", due: rev1, manual: true, go: "copy", t: "First review of the paper book", d: (nClosed >= 25 ? "25 closed paper trades reached. " : nClosed + " of 25 closed paper trades so far; 6 months is up on " + fmtDate(remAddM(shStart, 6)) + ". ") + "Check the section 12 gates and the review comparisons. No rule changes before this." });
+      // 4. Six-monthly reviews of the live book (IPS section 18); withdrawals only at these
+      var s1 = cap.find(function (x) { return Number(x.stage) === 1; });
+      if (s1) for (var k = 1; k <= 12; k++) { var dk = remAddM(s1.d, 6 * k); if (dk > remAddD(today, 8)) break;
+        add({ key: "review6-" + dk, due: dk, manual: true, go: "copy", t: "Six-monthly review of the live book", d: "Same items as the monthly report over the half year, plus the gates. The only time money can be taken out of the book." }); }
+      // 5. Next capital stage (IPS section 15): 3 months after the previous one; clears itself when recorded
+      var gap = Number(cfg.stage_gap_months || 3), funded = cap.filter(function (x) { return Number(x.stage) >= 1; }).sort(function (a, b) { return a.stage - b.stage; }), lastS = funded[funded.length - 1];
+      if (lastS && Number(lastS.stage) < 4) add({ key: "stage-" + (Number(lastS.stage) + 1), due: remAddM(lastS.d, gap), go: "copy", t: "Capital stage " + (Number(lastS.stage) + 1) + ": ₹2.5 lakh can go in", d: "Only if its checks pass in the Capital plan: no gate breached, book not paused, live fills within 0.5% of the model" + (Number(lastS.stage) + 1 === 4 ? ", and the first six-monthly review done" : "") + ". If not, it waits a quarter." });
+      // 6. Tax from the book (IPS section 16): paid each 31 July
+      for (var ty = 2027; ty <= +today.slice(0, 4) + 1; ty++)
+        add({ key: "tax-" + ty, due: ty + "-07-31", manual: true, go: "copy", t: "Tax on the book's gains for FY " + (ty - 1) + "-" + String(ty).slice(2), d: "Short-term gains at 20%, long-term at 12.5% above ₹1.25 lakh, losses set off as allowed. Confirm with your CA, then pay it from the book." });
+      // 7. Stop-loss GTTs lapse after a year at Zerodha (IPS section 18)
+      gtts.filter(function (g) { return g.kind === "sl" && g.created_at; }).forEach(function (g) {
+        add({ key: "gtt-" + g.id, due: remAddD(String(g.created_at).slice(0, 10), 365), go: "copy", t: "Renew the stop-loss GTT for " + g.symbol, d: "Zerodha GTTs lapse a year after they're placed. Use Update SL on the position, or place it again on Kite." }); });
+      // 8. Buy days: a signal can only be bought on the first trading day after its deal (clears when a GTT is placed or it drops)
+      var withGtt = {}; gtts.forEach(function (g) { if (g.kind === "buy" || g.kind === "buy_order") withGtt[g.signal_id] = 1; });
+      sigs.forEach(function (x) {
+        if (withGtt[x.id]) return;
+        if (tdays.some(function (d) { return d > x.deal_date && d < today; })) return;   // its day has passed
+        var dd = remAddD(x.deal_date, 1); while ([0, 6].indexOf(new Date(dd + "T00:00:00").getDay()) >= 0) dd = remAddD(dd, 1);
+        if (dd < today) dd = today;
+        add({ key: "buy-" + x.id, due: dd, go: "copy", t: "Buy " + x.symbol + " (place the GTT after 9:15 am)", d: "Its only buying day under policy v4. Log in to Kite on the dashboard and keep the cash in your trading account." });
+      });
+      items.sort(function (a, b) { return a.due < b.due ? -1 : a.due > b.due ? 1 : 0; });
+      remState.items = items; renderReminders();
+    } catch (e) { /* reminders are best effort */ } finally { remState.busy = false; }
+  }
+  function renderReminders() {
+    var today = todayISO(), items = remState.items;
+    var html = items.length ? "<h3>⏰ Reminders · Institutional flow</h3><ul>" + items.map(function (it) {
+      var days = Math.round((new Date(it.due) - new Date(today)) / 864e5), late = days < 0;
+      var when = late ? "Overdue " + -days + (days === -1 ? " day" : " days") : days === 0 ? "Due today" : "In " + days + (days === 1 ? " day" : " days");
+      return '<li class="' + (late ? "late" : "") + '"><div class="when">' + when + "<br>" + fmtDate(it.due) + '</div><div class="what"><b>' + esc(it.t) + "</b><small>" + esc(it.d) + '</small></div><div class="acts">' +
+        (it.go ? '<button type="button" class="ghost" data-go="' + it.go + '">Open</button>' : "") + (it.manual ? '<button type="button" class="primary" data-remdone="' + esc(it.key) + '">Done</button>' : "") + "</div></li>";
+    }).join("") + "</ul>" : "";
+    ["rem-dash", "rem-copy"].forEach(function (id) { var el = $(id); if (!el) return; el.innerHTML = html; el.hidden = !items.length; });
+  }
+  document.addEventListener("click", async function (e) {
+    var b = e.target.closest("[data-remdone]"); if (!b) return;
+    b.disabled = true;
+    var r = await sb.from("ct_reminders_done").insert({ key: b.dataset.remdone });
+    if (r.error) { toast("Couldn't mark it done: " + r.error.message); b.disabled = false; return; }
+    remState.items = remState.items.filter(function (x) { return x.key !== b.dataset.remdone; }); renderReminders(); toast("Marked done.");
+  });
+
   // XIRR on the money actually put into trades: each buy is money out on its entry date, each sale money back
   // on its exit date, and open positions count at the last close.
   function ctXirr(flows) {
