@@ -5245,7 +5245,8 @@
     var k = function (l, a, d, cls) { return '<div><div class="l">' + l + '</div><div class="a ' + (cls || "") + '">' + a + "</div></div>"; };
     $("ct-kpis").innerHTML =
       k("Total profit / loss", ctSigned(tot), "realised + unrealised, after costs", tot >= 0 ? "pos" : "neg") +
-      k("Return on unit value", ctPct(uvRet, 2), "unit value " + uvNow.toFixed(2) + " (100 at the start) · ₹" + (start / 1e5).toFixed(1).replace(/\.0$/, "") + " lakh put in so far · " + (deployed ? ctPct(tradePnl / deployed, 2) + " on money put into trades" : "no trades yet"), tot >= 0 ? "pos" : "neg") +
+      // Total return: realised + unrealised profit (after costs) on the money put into trades
+      k("Total return", deployed ? ctPct(tradePnl / deployed, 2) : "–", "", deployed ? (tradePnl >= 0 ? "pos" : "neg") : "") +
       k("XIRR", xirr == null ? "–" : ctPct(xirr), xirr == null ? "needs at least one trade" : "a year, on money put into trades" + (spanDays < 90 ? " · jumpy for the first 3 months" : ""), xirr == null ? "" : xirr >= 0 ? "pos" : "neg") +
       k("Realised", ctSigned(real), closed.length + " closed trade" + (closed.length === 1 ? "" : "s"), real >= 0 ? "pos" : "neg") +
       k("Unrealised", ctSigned(unreal), "on " + open.length + " open", unreal >= 0 ? "pos" : "neg") +
