@@ -1698,10 +1698,9 @@
           <summary><h3>Loan details</h3></summary>
           <div class="table-wrap" style="margin-top:8px" role="region" aria-label="Home loan details"><table id="hl-facts" class="hl-facts"></table></div>
         </details>
-        <div class="chart-h" style="margin-top:18px"><h3>Flat value by month</h3><span class="muted" id="hl-val-s"></span></div>
-        <div class="table-wrap" style="margin-top:8px" role="region" aria-label="Flat value by month"><table id="hl-val"></table></div>
-        <div class="chart-h" style="margin-top:18px"><h3>Repayment schedule</h3></div>
-        <div class="table-wrap" style="margin-top:8px" role="region" aria-label="Home loan repayment schedule"><table id="hl-sched"></table></div>
+        <details class="hl-more" style="margin-top:18px"><summary><h3 style="display:inline">Repayment schedule</h3></summary>
+          <div class="table-wrap" style="margin-top:8px" role="region" aria-label="Home loan repayment schedule"><table id="hl-sched"></table></div>
+        </details>
       </section>
     </section>
 
@@ -4409,10 +4408,9 @@
     emi: 115350, emis: 359, firstEmi: "2026-11-05", sanctioned: "2026-09-25", disbursed: "2026-10-12", creditLife: 265000,
     property: "ONE 10 Phase I, Tower 5, Flat 14A (14th floor), New Town, Rajarhat, Kolkata 700102", foreclosure: "Nil (floating rate)", penal: "2% p.a. on overdue amount"
   };
-  // Estimated value of the flat: the ₹2.25 Cr purchase price grown at a steady 10% a year from the purchase date,
-  // stepped once a month (≈0.80% a month). 10% sits between New Town's average asking-price growth (≈5% a year) and
-  // Kolkata's city-wide rise in 2025 (8% Knight Frank, 16% JLL/ANAROCK), tilted up for a premium project.
-  HL.val = { anchor: HL.homeValue, anchorDate: HL.disbursed, growth: 0.10 };
+  // Estimated value of the flat: the ₹2.25 Cr purchase price grown at a steady 15% a year (owner's choice) from the
+  // purchase date, stepped once a month (≈1.17% a month).
+  HL.val = { anchor: HL.homeValue, anchorDate: HL.disbursed, growth: 0.15 };
   function hlMonthsSince(a, b) { var x = a.split("-"), y = b.split("-"); var m = (+y[0] - +x[0]) * 12 + (+y[1] - +x[1]); if (+y[2] < +x[2] && +y[2] !== new Date(+y[0], +y[1], 0).getDate()) m--; return m; }
   function hlValueOn(d) {
     if (d < HL.val.anchorDate) return HL.homeValue;
@@ -4454,7 +4452,7 @@
     $("hl-total-s").textContent = h.paid.length + " of " + h.sch.length + " EMIs paid" + (h.overdue ? " · " + h.overdue + " overdue" : "") + " · kept separate from net worth";
     var k = function (l, a, d, cls) { return '<div><div class="l">' + l + '</div><div class="a ' + (cls || "") + '">' + a + '</div><div class="d">' + (d || "") + "</div></div>"; };
     $("hl-kpis").innerHTML =
-      k("Home value (estimated)", inr.format(val), "Bought for " + inr.format(HL.homeValue) + " · up " + inr.format(val - HL.homeValue) + " (" + ((val / HL.homeValue - 1) * 100).toFixed(1) + "%)", "pos") +
+      k("Home value (estimated)", inr.format(val), "Bought for " + inr.format(HL.homeValue) + " · up " + inr.format(val - HL.homeValue) + " (" + ((val / HL.homeValue - 1) * 100).toFixed(1) + "%) · " + (HL.val.growth * 100) + "% a year", "pos") +
       k("Paid by you", inr.format(own), HL.own.map(lakh).join(" + ")) +
       k("Loan from the bank", inr.format(HL.amount), "Includes " + inr.format(HL.creditLife) + " credit life cover") +
       k("Your equity in the home", inr.format(equity), "Estimated value − loan outstanding", "pos") +
@@ -4483,17 +4481,6 @@
             return '<tr class="hl-m' + (x.pay ? " done" : x.date < t ? " late" : "") + '"><td>' + fmtDate(x.date) + " · EMI " + x.n + (st2 ? "<small>" + st2 + "</small>" : "") + '</td><td class="num"></td><td class="num">' + inr.format(x.emi) + '</td><td class="num">' + inr.format(x.prin) +
               '</td><td class="num">' + inr.format(x.int) + '</td><td class="num">' + inr.format(x.bal) + "</td></tr>";
           }).join("") : "");
-      }).join("") + "</tbody>";
-    // Month by month: the value step each month, gain over the purchase price, and equity against that month's loan balance
-    var rows = [], endD = addMonths(t, 12), balOn = function (d) { var b = HL.amount; h.sch.forEach(function (x) { if (x.date <= d) b = x.bal; }); return b; };
-    rows.push({ d: HL.disbursed, v: HL.homeValue, note: "Bought" });
-    for (var m = 1, d2 = addMonths(HL.val.anchorDate, 1); d2 <= endD; m++, d2 = addMonths(HL.val.anchorDate, m)) rows.push({ d: d2, v: hlValueOn(d2), note: d2 > t ? "Projected" : "" });
-    $("hl-val-s").textContent = "Purchase price growing a steady " + (HL.val.growth * 100) + "% a year from " + fmtDate(HL.val.anchorDate) + " (about " + inr.format(Math.round(val * (Math.pow(1 + HL.val.growth, 1 / 12) - 1))) + " a month now)";
-    $("hl-val").innerHTML = '<thead><tr><th>Month</th><th class="num">Value</th><th class="num">Change that month</th><th class="num">Gain over purchase</th><th class="num">Loan balance</th><th class="num">Your equity</th></tr></thead><tbody>' +
-      rows.map(function (r, i) {
-        var ch = i ? r.v - rows[i - 1].v : 0, bal = balOn(r.d);
-        return "<tr" + (r.d > t ? ' class="hl-m"' : "") + "><td>" + fmtDate(r.d) + (r.note ? "<small>" + r.note + "</small>" : "") + '</td><td class="num">' + inr.format(r.v) + '</td><td class="num ' + (ch > 0 ? "pos" : "") + '">' + (i ? (ch >= 0 ? "+" : "") + inr.format(ch) : "–") +
-          '</td><td class="num">' + (r.v - HL.homeValue >= 0 ? "+" : "") + inr.format(r.v - HL.homeValue) + '</td><td class="num">' + inr.format(bal) + '</td><td class="num">' + inr.format(r.v - bal) + "</td></tr>";
       }).join("") + "</tbody>";
   }
   var hlSchedOpen = null;
