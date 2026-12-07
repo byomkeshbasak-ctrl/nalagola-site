@@ -2211,10 +2211,15 @@
     while (x < e) { x = new Date(x.getTime() + 86400000); var w = x.getUTCDay(); if (w !== 0 && w !== 6) n++; }
     return n;
   }
-  function priceInfo(rows, dateOf, atOf) {
-    var o = { oldest: null, at: null, missing: 0 };
+  // Funds that hold overseas assets (international FoFs, Parag Parikh Flexi Cap) publish each day's NAV the next
+  // morning, so their newest NAV is normally one trading day behind the others. They get one extra day before STALE.
+  var NAV_LATE = /\b(U\.?S\.?|US|China|Global|International|Overseas|Off-?shore|Nasdaq|World)\b|Parag\s*Parikh/i;
+  function navGrace(name) { return NAV_LATE.test(name || "") ? 1 : 0; }
+  function priceInfo(rows, dateOf, atOf, graceOf) {
+    var o = { oldest: null, at: null, missing: 0, items: [] };
     rows.forEach(function (r) {
       var d = dateOf(r); if (!d) { o.missing++; return; }
+      o.items.push({ d: d, g: graceOf ? graceOf(r) : 0 });
       if (!o.oldest || d < o.oldest) o.oldest = d;
       var a = atOf(r); if (a && (!o.at || a > o.at)) o.at = a;
     });
@@ -2224,8 +2229,10 @@
   function priceNote(px, what, t) {
     if (!px) return "";
     var age = px.oldest ? tradingDaysOld(px.oldest, t) : 9999;
-    if (px.missing || age > 1) return '<span class="neg">' + what.charAt(0).toUpperCase() + what.slice(1) + " STALE: " + (px.missing ? px.missing + " without a price" + (px.oldest ? ", " : "") : "") +
-      (px.oldest ? "the oldest is " + (age === 1 ? "1 trading day" : age + " trading days") + " old (" + fmtDate(px.oldest) + ")" : "") + ". Use Refresh Live prices before acting (IPS A.4).</span> · ";
+    var late = (px.items || []).some(function (x) { return tradingDaysOld(x.d, t) - x.g > 1; });
+    if (!px.items) late = age > 1;
+    if (px.missing || late) return '<span class="neg">' + what.charAt(0).toUpperCase() + what.slice(1) + " STALE: " + (px.missing ? px.missing + " without a price" + (px.oldest ? ", " : "") : "") +
+      (px.oldest ? "the oldest is " + (age === 1 ? "1 trading day" : age + " trading days") + " old (" + fmtDate(px.oldest) + ")" : "") + ". Use " + (what === "NAVs" ? "Refresh NAVs" : "Refresh Live prices") + " before acting (IPS A.4).</span> · ";
     return "Worked out on the latest " + what + (px.at ? " (updated <b>" + stampText(px.at).replace(" on ", ", ") + "</b>)" : " of <b>" + fmtDate(px.oldest) + "</b>") + " · ";
   }
   function ipsSlot(d) { return d.slice(0, 8) + (Number(d.slice(8, 10)) >= 15 ? "15" : "01"); }
@@ -2499,7 +2506,7 @@
       buckets: B.map(function (b) { return { l: b.l, cur: Math.round(cur[b.k] * 10) / 10, after: Math.round(pctOf(bv[b.k]) * 10) / 10, t: b.t, lo: b.lo, hi: b.hi }; }),
       cash: Math.round(cash), new_money: newMoney, action_review: action, review: rev, rescaled: rescaled, surplus: sur ? { month: sur.month, amount: Math.round(sur.s), to_funds: Math.round(fromSur) } : null,
       screen_date: ips.screen ? ips.screen.date : null, version: IPS.version,
-      px: priceInfo(held, function (r) { return r.f.nav_date; }, function () { return null; }) };
+      px: priceInfo(held, function (r) { return r.f.nav_date; }, function () { return null; }, function (r) { return navGrace(r.f.name); }) };
   }
   async function ipsCheck(force) {
     if (ips.loading || !mf.funds.length) return;
