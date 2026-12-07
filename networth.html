@@ -7057,15 +7057,22 @@
     var miss = (d.missing || []).length;
     return "Live prices for " + d.updated + " of " + d.symbols + " stocks, as of " + stampText(new Date().toISOString()).replace(" on ", ", ") + (miss ? ". No price for " + d.missing.join(", ") : "");
   }
+  // NSE publishes the day's closing file in the evening. Until then (weekdays, 9:15 am to 7 pm) live prices come
+  // first, so an older close never stands in for today's prices.
+  function liveFirstIST() {
+    var n = new Date(), ist = new Date(n.getTime() + (n.getTimezoneOffset() + 330) * 60000), d = ist.getDay(), m = ist.getHours() * 60 + ist.getMinutes();
+    return d >= 1 && d <= 5 && m >= 555 && m < 19 * 60;
+  }
   async function stClosePull() {
     var r = await sb.functions.invoke("update-prices", { body: {} });
     var d = r.data || {};
     if (!d.stocks || d.stocks.error) throw (r.error || new Error((d.stocks && d.stocks.error) || "NSE close not available"));
+    if (liveFirstIST() && d.stocks.date < todayISO()) throw new Error("today's NSE close isn't out yet");
     return "Prices updated to the NSE close of " + fmtDate(d.stocks.date);
   }
   if ($("st-live")) $("st-live").addEventListener("click", async function () {
     var b = this, label = b.textContent; b.disabled = true; b.textContent = "Refreshing…";
-    var order = marketOpenIST() ? [stLivePull, stClosePull] : [stClosePull, stLivePull], msg = null, err = null;
+    var order = liveFirstIST() ? [stLivePull, stClosePull] : [stClosePull, stLivePull], msg = null, err = null;
     for (var k = 0; k < order.length && !msg; k++) { try { msg = await order[k](); } catch (e) { err = e; } }
     if (msg) {
       toast(msg);
