@@ -4566,7 +4566,7 @@
   // ---------- Cases ordered by company (for the monthly incentive) ----------
   // Each company is a list of brand prefixes. A brand is the item name without its type letter and size.
   var COMPANIES = [
-    { name: "McDowells", brands: ["MCD NO1 LUXURY", "MCD NO1", "SIGNATURE PREMIER", "RC", "MCD XXX", "MCD PREMIUM"] },
+    { name: "McDowells", brands: ["MCD NO1 LUXURY", "MCD NO1 CLASSIC", "MCD NO1", "SIGNATURE PREMIER", "RC", "MCD XXX", "MCD PREMIUM"] },
     { name: "Seagrams", brands: ["RS", "BP", "BP RESERVE", "IB", "IB DUAL CASK"] },
     { name: "Tuborg", brands: ["TUBORG CLASSIC", "TUBORG GREEN", "TUBORG STRONG", "CARLSBERG ELEPHANT", "CARLSBERG PREMIUM"] },
     { name: "Kingfisher", brands: ["KINGFISHER DELUXE", "KINGFISHER IMPERIAL", "KINGFISHER STORM", "KINGFISHER STRONG", "KINGFISHER ULTRA"] },
@@ -4580,7 +4580,7 @@
   // The stock sheet spells some labels two ways; count them under one brand.
   var CO_ALIASES = { "MAGIC MOMENTS JAMUN": "MAGIC MOMENT JAMUN" };
   var coBrand = function (name) { var b = brandOf(name); return CO_ALIASES[b] || b; };
-  var BRAND_LABEL = { "MCD NO1 LUXURY": "No1 Luxury", "MCD NO1": "No1", "SIGNATURE PREMIER": "Signature Premier", "RC": "Royal Challenge (RC)", "MCD XXX": "MCD XXX Rum", "MCD PREMIUM": "MCD Premium Vodka",
+  var BRAND_LABEL = { "MCD NO1 LUXURY": "No1 Luxury", "MCD NO1 CLASSIC": "No1 Classic", "MCD NO1": "No1", "SIGNATURE PREMIER": "Signature Premier", "RC": "Royal Challenge (RC)", "MCD XXX": "MCD XXX Rum", "MCD PREMIUM": "MCD Premium Vodka",
     "RS": "Royal Stag (RS)", "BP": "Blenders Pride (BP)", "BP RESERVE": "BP Reserve", "IB": "Imperial Blue (IB)", "IB DUAL CASK": "IB Dual Cask",
     "TUBORG CLASSIC": "Tuborg Classic", "TUBORG GREEN": "Tuborg Green", "TUBORG STRONG": "Tuborg Strong", "CARLSBERG ELEPHANT": "Carlsberg Elephant", "CARLSBERG PREMIUM": "Carlsberg Premium",
     "KINGFISHER DELUXE": "Kingfisher Deluxe", "KINGFISHER IMPERIAL": "Kingfisher Imperial", "KINGFISHER STORM": "Kingfisher Storm", "KINGFISHER STRONG": "Kingfisher Strong", "KINGFISHER ULTRA": "Kingfisher Ultra",
