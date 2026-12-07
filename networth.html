@@ -5311,13 +5311,13 @@
     var sigAdd = {}; (ct.adds || []).forEach(function (x) { sigAdd[x.id] = Number(x.add_no); });
     var sorted = open.slice().sort(function (a, b) { return a.entry_date < b.entry_date ? 1 : -1; });
     $("ct-open-s").textContent = open.length ? "cost " + inr.format(cost) + " · value " + inr.format(inv) : "";
-    $("ct-open").innerHTML = open.length ? head([[""], ["Stock"], ["Fund house"], ["Entry", 1], ["Qty", 1], ["Last close", 1], ["P&L", 1], ["Stop", 1], ["Kite SL"]]) + "<tbody>" + sorted.map(function (p) {
+    $("ct-open").innerHTML = open.length ? head([[""], ["Stock"], ["Fund house"], ["Entry", 1], ["Qty", 1], ["Price", 1], ["P&L", 1], ["Stop", 1], ["Kite SL"]]) + "<tbody>" + sorted.map(function (p) {
       var q2 = Number(p.qty), ep = Number(p.entry_price), lc = Number(p.last_close), pl = q2 * (lc - ep) - Number(p.cost_in), toStop = lc / Number(p.stop) - 1;
       var an = (sigAdd[p.signal_id] || 1) > 1 ? " · add-on " + sigAdd[p.signal_id] : "", k = "p" + p.id, isOpen = ctExpanded.has(k);
       var hard = ctSnap(ep * 0.8, ctTk(p.symbol), "f"), trail = p.trail_on ? ctSnap(Number(p.high_close) * 0.75, ctTk(p.symbol), "f") : null;
       return '<tr class="ct-row' + (toStop < 0.05 ? " near" : "") + (isOpen ? " open" : "") + '" data-x="' + k + '" tabindex="0" aria-expanded="' + isOpen + '"><td class="ct-chev"><span>›</span></td><td><b>' + esc(p.symbol) + "</b>" + (an ? ' <span class="imp-tag">add-on</span>' : "") + (p.source === "kite" ? "" : ' <span class="ct-dim" title="Simulated entry from the earlier paper book, not a Kite order">paper</span>') + '</td><td class="ct-ell" title="' + esc(p.family) + '">' + esc(p.family) + "</td>" +
-        '<td class="num">' + inr2.format(ep) + '</td><td class="num">' + q2 + '</td><td class="num">' + inr2.format(lc) + "</td>" +
-        '<td class="num ' + (pl >= 0 ? "pos" : "neg") + '">' + ctSigned(pl) + ' <span class="ct-dim">' + ctPct(lc / ep - 1) + "</span></td>" +
+        '<td class="num">' + inr2.format(ep) + '</td><td class="num">' + q2 + '</td><td class="num ct-oplive" data-pos="' + p.id + '" title="Last close ' + inr2.format(lc) + '">' + inr2.format(lc) + "</td>" +
+        '<td class="num ct-oppl ' + (pl >= 0 ? "pos" : "neg") + '" data-pos="' + p.id + '">' + ctSigned(pl) + ' <span class="ct-dim">' + ctPct(lc / ep - 1) + "</span></td>" +
         '<td class="num">' + inr2.format(p.stop) + (p.trail_on ? ' <span class="ct-dim">trail</span>' : "") + '</td><td><div class="ct-slslot" data-pos="' + p.id + '"></div></td></tr>' +
         '<tr class="ct-det" data-for="' + k + '"' + (isOpen ? "" : " hidden") + '><td></td><td colspan="8"><div class="ct-detgrid">' +
         "<div><span>Company</span>" + esc(p.security || "") + an + (ct.sec[p.symbol] ? " · " + esc(ct.sec[p.symbol]) : "") + "</div>" +
@@ -5489,7 +5489,8 @@
         var sy = await kiteCall({ action: "sync" });
         if (sy.changes && sy.changes.length) { toast("From Kite: " + sy.changes.join("; ")); kt.busy = false; await loadCopy(); return; }
       }
-      var syms = ctPending().map(function (x) { return x.symbol; }).filter(function (v, i, a) { return a.indexOf(v) === i; });
+      var syms = ctPending().map(function (x) { return x.symbol; }).concat((ct.pos || []).filter(function (p) { return p.status === "open"; }).map(function (p) { return p.symbol; }))
+        .filter(function (v, i, a) { return a.indexOf(v) === i; });
       if (syms.length) { var d = await kiteCall({ action: "ltp", symbols: syms }); kt.prices = d.prices || {}; kt.opens = d.opens || {}; Object.assign(kt.ticks, d.ticks || {}); kt.at = new Date(); }
     } catch (e) { kt.err = e.message || String(e); }
     kt.busy = false; kitePaint();
@@ -5517,6 +5518,14 @@
       var info = document.querySelector('.ct-slinfo[data-pos="' + p.id + '"]');
       if (info) info.innerHTML = g ? "Kite SL " + inr2.format(g.trigger_price) + " · " + g.qty + " shares · limit " + inr2.format(g.limit_price) + (g.trigger_id ? " · GTT #" + g.trigger_id : "") + (changed ? ' · <span class="neg">book stop moved from ' + inr2.format(placedAt) + " to " + inr2.format(stop) + "</span>" : "") +
         (g.created_at && (Date.now() - new Date(g.created_at)) / 864e5 > 330 ? ' · <span class="neg">GTT placed ' + fmtDate(String(g.created_at).slice(0, 10)) + ": Zerodha GTTs lapse after a year, renew it</span>" : "") : "Not placed on Kite yet";
+    });
+    // Open positions: live price and P&L (falls back to the last NSE close)
+    (ct.pos || []).filter(function (p) { return p.status === "open"; }).forEach(function (p) {
+      var pr = kt.prices[p.symbol]; if (!pr) return;
+      var q2 = Number(p.qty), ep = Number(p.entry_price), lv = Number(pr.price), pl = q2 * (lv - ep) - Number(p.cost_in || 0);
+      var c1 = document.querySelector('.ct-oplive[data-pos="' + p.id + '"]'), c2 = document.querySelector('.ct-oppl[data-pos="' + p.id + '"]');
+      if (c1) { c1.innerHTML = inr2.format(lv) + ' <span class="ct-dim">live</span>'; c1.title = "Live from " + pr.src + (kt.at ? " at " + kt.at.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) : "") + " · last close " + inr2.format(p.last_close); }
+      if (c2) { c2.className = "num ct-oppl " + (pl >= 0 ? "pos" : "neg"); c2.innerHTML = ctSigned(pl) + ' <span class="ct-dim">' + ctPct(lv / ep - 1) + "</span>"; }
     });
     // Buy buttons, buy limit and live prices (row) + order details (panel)
     var paused = !!(ct.cfg && ct.cfg.paused), nextSize = Number((ct.cfg || {}).pos_pct || 0.04) * Number(ct.eqNow || (ct.cfg || {}).start_capital || 250000);
