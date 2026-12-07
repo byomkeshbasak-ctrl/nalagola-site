@@ -4409,14 +4409,13 @@
     emi: 115350, emis: 359, firstEmi: "2026-11-05", sanctioned: "2026-09-25", disbursed: "2026-10-12", creditLife: 265000,
     property: "ONE 10 Phase I, Tower 5, Flat 14A (14th floor), New Town, Rajarhat, Kolkata 700102", foreclosure: "Nil (floating rate)", penal: "2% p.a. on overdue amount"
   };
-  // Market value of the flat. Anchored to the ₹2.65 Cr an investor offered in November 2026, then grown at 10% a year,
+  // Estimated value of the flat: the ₹2.25 Cr purchase price grown at a steady 10% a year from the purchase date,
   // stepped once a month (≈0.80% a month). 10% sits between New Town's average asking-price growth (≈5% a year) and
-  // Kolkata's city-wide rise in 2025 (8% Knight Frank, 16% JLL/ANAROCK), tilted up for a premium project; review it
-  // whenever there's a new offer, a registered sale in ONE 10 or a valuation.
-  HL.val = { anchor: 26500000, anchorDate: "2026-11-01", growth: 0.10 };
+  // Kolkata's city-wide rise in 2025 (8% Knight Frank, 16% JLL/ANAROCK), tilted up for a premium project.
+  HL.val = { anchor: HL.homeValue, anchorDate: HL.disbursed, growth: 0.10 };
   function hlMonthsSince(a, b) { var x = a.split("-"), y = b.split("-"); var m = (+y[0] - +x[0]) * 12 + (+y[1] - +x[1]); if (+y[2] < +x[2] && +y[2] !== new Date(+y[0], +y[1], 0).getDate()) m--; return m; }
   function hlValueOn(d) {
-    if (d < HL.val.anchorDate) return d < "2026-11-01" ? HL.homeValue : HL.val.anchor;
+    if (d < HL.val.anchorDate) return HL.homeValue;
     return Math.round(HL.val.anchor * Math.pow(1 + HL.val.growth, Math.max(0, hlMonthsSince(HL.val.anchorDate, d)) / 12));
   }
   function hlValueNow() { return hlValueOn(todayISO()); }
@@ -4488,9 +4487,8 @@
     // Month by month: the value step each month, gain over the purchase price, and equity against that month's loan balance
     var rows = [], endD = addMonths(t, 12), balOn = function (d) { var b = HL.amount; h.sch.forEach(function (x) { if (x.date <= d) b = x.bal; }); return b; };
     rows.push({ d: HL.disbursed, v: HL.homeValue, note: "Bought" });
-    rows.push({ d: HL.val.anchorDate, v: HL.val.anchor, note: "Investor's offer" });
     for (var m = 1, d2 = addMonths(HL.val.anchorDate, 1); d2 <= endD; m++, d2 = addMonths(HL.val.anchorDate, m)) rows.push({ d: d2, v: hlValueOn(d2), note: d2 > t ? "Projected" : "" });
-    $("hl-val-s").textContent = "From the " + inr.format(HL.val.anchor) + " offer, growing " + (HL.val.growth * 100) + "% a year (about " + inr.format(Math.round(val * (Math.pow(1 + HL.val.growth, 1 / 12) - 1))) + " a month now)";
+    $("hl-val-s").textContent = "Purchase price growing a steady " + (HL.val.growth * 100) + "% a year from " + fmtDate(HL.val.anchorDate) + " (about " + inr.format(Math.round(val * (Math.pow(1 + HL.val.growth, 1 / 12) - 1))) + " a month now)";
     $("hl-val").innerHTML = '<thead><tr><th>Month</th><th class="num">Value</th><th class="num">Change that month</th><th class="num">Gain over purchase</th><th class="num">Loan balance</th><th class="num">Your equity</th></tr></thead><tbody>' +
       rows.map(function (r, i) {
         var ch = i ? r.v - rows[i - 1].v : 0, bal = balOn(r.d);
