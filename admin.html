@@ -3900,7 +3900,10 @@
     });
     state.ind.rows = Object.keys(by).map(function (k) {
       var x = by[k], l = x.last, mrp = Number(l.mrp);
-      var item = state.items.find(function (i) { return i.item_name === l.item_name && Number(i.mrp) === mrp; });
+      // A price change in Items & costs wins over the stock report: the most recently updated price-list row for the
+      // item sets both the MRP and the cost (the report keeps the old MRP until stock at the new price arrives)
+      var pl = indLatestPrice(l.item_name); if (pl && pl.mrp != null) mrp = Number(pl.mrp);
+      var item = pl && Number(pl.mrp) === mrp ? pl : state.items.find(function (i) { return i.item_name === l.item_name && Number(i.mrp) === mrp; });
       // The price list (Items & costs) always wins, so a price change shows here straight away
       var cost = item && item.cost_price != null ? Number(item.cost_price) : l.cost_price != null ? Number(l.cost_price) : null;
       var cat = savedCategory(l.item_name, mrp) || l.category || categoryOf(l.item_name);
@@ -3959,11 +3962,19 @@
     if (row && row.units > 0) state.ind.inv[name] = Object.assign({}, state.ind.inv[name] || {}, row, { item_name: name }); else delete state.ind.inv[name];
     return true;
   }
+  // The newest price-list row for an item (by when it was last changed in Items & costs)
+  function indLatestPrice(name) {
+    var k = cleanName(name), best = null;
+    (state.items || []).forEach(function (i) { if (cleanName(i.item_name) === k && (!best || String(i.updated_at || "") > String(best.updated_at || ""))) best = i; });
+    return best;
+  }
   function invRows() {
     var inv = state.ind.inv || {};
     return Object.keys(inv).map(function (k) {
-      var x = inv[k], per = !!x.per_bottle, n = Number(x.case_n) || 1, u = Number(x.units) || 0, bottles = per ? u : u * n, cost = x.cost == null ? null : Number(x.cost);
-      return { name: k, cat: x.category || "Other", mrp: x.mrp == null ? null : Number(x.mrp), cost: cost, units: u, per: per, n: n, bottles: bottles, value: cost == null ? null : bottles * cost };
+      // MRP and cost always from the current price list, so a price change reaches an invoice already started
+      var x = inv[k], pl = indLatestPrice(k), per = !!x.per_bottle, n = Number(x.case_n) || 1, u = Number(x.units) || 0, bottles = per ? u : u * n;
+      var cost = pl && pl.cost_price != null ? Number(pl.cost_price) : x.cost == null ? null : Number(x.cost), mrp = pl && pl.mrp != null ? Number(pl.mrp) : x.mrp == null ? null : Number(x.mrp);
+      return { name: k, cat: x.category || "Other", mrp: mrp, cost: cost, units: u, per: per, n: n, bottles: bottles, value: cost == null ? null : bottles * cost };
     }).filter(function (r) { return r.units > 0; })
       .sort(function (a, b) { return catRank(a.cat) - catRank(b.cat) || a.cat.localeCompare(b.cat) || a.name.localeCompare(b.name); });
   }
