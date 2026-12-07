@@ -290,7 +290,7 @@
   #ct-kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   @media (max-width: 1100px) { #ct-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
   @media (max-width: 560px) { #ct-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  .ct-acts { display: flex; gap: 8px; align-items: flex-start; }
+  .ct-acts { display: flex; gap: 8px; align-items: flex-start; margin-left: auto; }
   .ct-gates { margin-top: 12px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
   @media (max-width: 860px) { .ct-gates { grid-template-columns: 1fr; } }
   .ct-gates > div.ct-pause { grid-column: 1 / -1; border: 1px solid var(--neg, #e07a6f); color: var(--text); }
@@ -5205,15 +5205,20 @@
     var open = ct.pos.filter(function (p) { return p.status === "open"; }), closed = ct.pos.filter(function (p) { return p.status === "closed"; });
     var real = closed.reduce(function (a, p) { return a + Number(p.pnl); }, 0);
     var cash = start + real - open.reduce(function (a, p) { return a + Number(p.qty) * Number(p.entry_price) + Number(p.cost_in); }, 0);
-    var inv = open.reduce(function (a, p) { return a + Number(p.qty) * Number(p.last_close); }, 0), cost = open.reduce(function (a, p) { return a + Number(p.qty) * Number(p.entry_price); }, 0);
-    var unreal = open.reduce(function (a, p) { return a + Number(p.qty) * (Number(p.last_close) - Number(p.entry_price)) - Number(p.cost_in); }, 0);
+    // Same prices as the Open positions table: live from Kite (or Yahoo) when fetched, else the last NSE close
+    var pxOf = function (p) { var lp = kt.prices && kt.prices[p.symbol]; return lp && lp.price > 0 ? Number(lp.price) : Number(p.last_close); };
+    var isLive = open.some(function (p) { return kt.prices && kt.prices[p.symbol]; });
+    var inv = open.reduce(function (a, p) { return a + Number(p.qty) * pxOf(p); }, 0), cost = open.reduce(function (a, p) { return a + Number(p.qty) * Number(p.entry_price); }, 0);
+    var unreal = open.reduce(function (a, p) { return a + Number(p.qty) * (pxOf(p) - Number(p.entry_price)) - Number(p.cost_in); }, 0);
     var eq = cash + inv, tot = eq - start, days = ct.daily, last = days[days.length - 1], prev = days[days.length - 2];
     var n5 = {}; days.forEach(function (x) { if (x.nifty500) n5[x.d] = Number(x.nifty500); });
     var n0 = days.find(function (x) { return x.nifty500; }), nl = days.slice().reverse().find(function (x) { return x.nifty500; });
     var nRet = n0 && nl ? Number(nl.nifty500) / Number(n0.nifty500) - 1 : null;
     var uvOf = function (x) { return x.unit_value != null ? Number(x.unit_value) : Number(x.equity) / start * 100; };
     var peak = 100, dd = 0; days.forEach(function (x) { var e = uvOf(x); if (e > peak) peak = e; dd = Math.min(dd, e / peak - 1); });
-    var uvNow = last ? uvOf(last) : 100, uvRet = uvNow / 100 - 1;
+    // Unit value now: live book value over the units issued for the capital put in
+    var units = ct.cap.reduce(function (a, x) { return a + Number(x.units || 0); }, 0);
+    var uvNow = units ? eq / units : last ? uvOf(last) : 100, uvRet = uvNow / 100 - 1;
     ct.eqNow = eq; ct.uvNow = uvNow;
     var wins = closed.filter(function (p) { return Number(p.pnl) > 0; }).length;
     // The IPS paper book (shadow): takes every signal, never paused; its peak decides when a paused book resumes
@@ -5227,7 +5232,7 @@
     var lastD = last ? last.d : todayISO(), flows = [];
     ct.pos.forEach(function (p) {
       flows.push({ d: p.entry_date, v: -(Number(p.qty) * Number(p.entry_price) + Number(p.cost_in)) });
-      flows.push(p.status === "closed" ? { d: p.exit_date, v: Number(p.qty) * Number(p.exit_price) - Number(p.cost_out) } : { d: p.last_date || lastD, v: Number(p.qty) * Number(p.last_close) });
+      flows.push(p.status === "closed" ? { d: p.exit_date, v: Number(p.qty) * Number(p.exit_price) - Number(p.cost_out) } : { d: kt.prices && kt.prices[p.symbol] ? todayISO() : (p.last_date || lastD), v: Number(p.qty) * pxOf(p) });
     });
     flows.sort(function (a, b) { return a.d < b.d ? -1 : a.d > b.d ? 1 : 0; });
     var xirr = ctXirr(flows), spanDays = flows.length ? (new Date(flows[flows.length - 1].d) - new Date(flows[0].d)) / 864e5 : 0;
@@ -5235,7 +5240,7 @@
     var tradePnl = real + unreal;
     $("ct-total").textContent = inr.format(eq);
     $("ct-total-s").innerHTML = '<span class="' + (tot >= 0 ? "pos" : "neg") + '">' + ctSigned(tot) + " (" + ctPct(tot / start) + ")</span> on " + inr.format(start) + (trackFrom ? " · tracking since " + fmtDate(trackFrom) : " · tracking starts with your first executed buy") +
-      (last ? " · prices as of NSE close " + fmtDate(last.d) : trackFrom ? " · first update after the next NSE close" : "") + (prev ? ' · <span class="' + (Number(last.equity) >= Number(prev.equity) ? "pos" : "neg") + '">' + ctSigned(Number(last.equity) - Number(prev.equity)) + "</span> on the day" : "");
+      (isLive && kt.at ? " · live prices " + kt.at.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) : last ? " · prices as of NSE close " + fmtDate(last.d) : trackFrom ? " · first update after the next NSE close" : "") + (prev ? ' · <span class="' + (Number(last.equity) >= Number(prev.equity) ? "pos" : "neg") + '">' + ctSigned(Number(last.equity) - Number(prev.equity)) + "</span> on the day" : "");
     // Tiles show the label and the figure only
     var k = function (l, a, d, cls) { return '<div><div class="l">' + l + '</div><div class="a ' + (cls || "") + '">' + a + "</div></div>"; };
     $("ct-kpis").innerHTML =
@@ -5493,7 +5498,9 @@
         .filter(function (v, i, a) { return a.indexOf(v) === i; });
       if (syms.length) { var d = await kiteCall({ action: "ltp", symbols: syms }); kt.prices = d.prices || {}; kt.opens = d.opens || {}; Object.assign(kt.ticks, d.ticks || {}); kt.at = new Date(); }
     } catch (e) { kt.err = e.message || String(e); }
-    kt.busy = false; kitePaint();
+    kt.busy = false;
+    if (ct.cfg) renderCopy();
+    kitePaint();
   }
   function kitePaint() {
     var bar = $("kite-bar"); if (!bar) return;
