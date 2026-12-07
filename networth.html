@@ -1244,7 +1244,7 @@
             <div class="px-stamp" id="st-stamp"></div>
           </div>
           <div class="st-actions">
-            <button class="ghost" id="st-live" type="button" title="During market hours: live prices from Yahoo Finance. Outside market hours: the latest official NSE close.">Refresh Live prices</button>
+            <button class="ghost" id="st-live" type="button" title="Weekdays 9:15 am to 7 pm: live prices from Zerodha (log in to Kite on the Institutional flow tab first; Yahoo Finance only fills gaps). After that: the official NSE close.">Refresh Live prices</button>
             <button class="primary" id="st-add" type="button">Add trade</button>
           </div>
         </div>
@@ -7010,11 +7010,11 @@
     var last = { mf: null, stocks: null, live: null, liveAt: null };
     (r.data || []).forEach(function (x) {
       var d = {}; try { d = JSON.parse(x.detail || "{}"); } catch (e) {}
-      ["mf", "stocks", "live"].forEach(function (k) { if (!last[k] && d[k] && !d[k].error) { last[k] = x.ran_at; } });
+      ["mf", "stocks", "live"].forEach(function (k) { if (!last[k] && d[k] && !d[k].error) { last[k] = x.ran_at; if (k === "live") last.liveSrc = d.live.source || "Yahoo Finance"; } });
     });
-    // Show whichever stock update is newer: live prices from Yahoo Finance, or the NSE closing prices
+    // Show whichever stock update is newer: live prices (Zerodha, Yahoo only for gaps), or the NSE closing prices
     var st = "Prices not updated yet";
-    if (last.live && (!last.stocks || last.live > last.stocks)) st = "Live prices as of <b>" + stampText(last.live).replace(" on ", ", ") + "</b> · Yahoo Finance";
+    if (last.live && (!last.stocks || last.live > last.stocks)) st = "Live prices as of <b>" + stampText(last.live).replace(" on ", ", ") + "</b> · " + esc(last.liveSrc || "Zerodha");
     else if (last.stocks) st = "NSE closing prices, updated at <b>" + stampText(last.stocks).replace(" on ", ", ") + "</b>";
     if ($("st-stamp")) $("st-stamp").innerHTML = st;
     if ($("mf-stamp")) $("mf-stamp").innerHTML = last.mf ? "Last updated at <b>" + stampText(last.mf).replace(" on ", ", ") + "</b>" : "NAVs not updated yet";
@@ -7055,7 +7055,7 @@
     if (r.error && !d.updated) throw r.error;
     if (d.error) throw new Error(d.error);
     var miss = (d.missing || []).length;
-    return "Live prices for " + d.updated + " of " + d.symbols + " stocks, as of " + stampText(new Date().toISOString()).replace(" on ", ", ") + (miss ? ". No price for " + d.missing.join(", ") : "");
+    return "Live prices for " + d.updated + " of " + d.symbols + " stocks from " + (d.source || "Zerodha") + ", as of " + stampText(new Date().toISOString()).replace(" on ", ", ") + (miss ? ". No price for " + d.missing.join(", ") : "");
   }
   // NSE publishes the day's closing file in the evening. Until then (weekdays, 9:15 am to 7 pm) live prices come
   // first, so an older close never stands in for today's prices.
