@@ -1701,6 +1701,10 @@
         <details class="hl-more" style="margin-top:18px"><summary><h3 style="display:inline">Repayment schedule</h3></summary>
           <div class="table-wrap" style="margin-top:8px" role="region" aria-label="Home loan repayment schedule"><table id="hl-sched"></table></div>
         </details>
+        <details class="hl-more" style="margin-top:18px"><summary><h3 style="display:inline">Profit or loss if sold</h3></summary>
+          <p class="muted" id="hl-sell-s" style="margin:8px 0 0"></p>
+          <div class="table-wrap" style="margin-top:8px" role="region" aria-label="Profit or loss if the flat is sold"><table id="hl-sell"></table></div>
+        </details>
       </section>
     </section>
 
@@ -4482,12 +4486,43 @@
               '</td><td class="num">' + inr.format(x.int) + '</td><td class="num">' + inr.format(x.bal) + "</td></tr>";
           }).join("") : "");
       }).join("") + "</tbody>";
+    renderHlSell();
   }
-  var hlSchedOpen = null;
+  var hlSchedOpen = null, hlSellOpen = {};
   $("hl-sched").addEventListener("click", function (e) {
     var r = e.target.closest("[data-hly]"); if (!r) return;
     hlSchedOpen = hlSchedOpen || {}; hlSchedOpen[r.dataset.hly] = !hlSchedOpen[r.dataset.hly]; renderHomeLoan();
   });
+  $("hl-sell").addEventListener("click", function (e) {
+    var r = e.target.closest("[data-hlsy]"); if (!r) return;
+    hlSellOpen[r.dataset.hlsy] = !hlSellOpen[r.dataset.hlsy]; renderHlSell();
+  });
+  // If the flat were sold in a given month (right after that month's EMI), at the estimated value (15% a year):
+  //   sale value − loan still to repay − cash you've put in (your down payment + every EMI paid so far) = profit or loss.
+  // Stamp duty, registration, brokerage and tax on the gain aren't counted.
+  function renderHlSell() {
+    if (!$("hl-sell")) return;
+    var h = hlNow(), t = todayISO(), own = HL.own.reduce(function (a, x) { return a + x; }, 0), emis = 0;
+    var rows = h.sch.map(function (x) {
+      emis += x.emi;
+      var v = hlValueOn(x.date), cash = own + emis, pl = v - x.bal - cash;
+      return { date: x.date, n: x.n, v: v, bal: x.bal, emis: emis, cash: cash, pl: pl, ret: pl / cash };
+    });
+    var cur = rows.filter(function (r) { return r.date <= t; }).slice(-1)[0];
+    var nowV = hlValueNow(), nowBal = h.outstanding, nowCash = own + h.paid.reduce(function (a, x) { return a + x.emi; }, 0), nowPl = nowV - nowBal - nowCash;
+    var be = rows.find(function (r) { return r.pl >= 0; });
+    $("hl-sell-s").innerHTML = "Sold today at " + inr.format(nowV) + ": repay the loan " + inr.format(nowBal) + " and you've put in " + inr.format(nowCash) + ' (down payment + EMIs paid), so <b class="' + (nowPl >= 0 ? "pos" : "neg") + '">' + (nowPl >= 0 ? "profit " : "loss ") + inr.format(Math.abs(nowPl)) + "</b>" +
+      (be ? ". First month in profit: " + fmtDate(be.date) : "") + ". Value grows " + (HL.val.growth * 100) + "% a year; stamp duty, registration, brokerage and tax on the gain aren't included.";
+    var years = {}, order = [];
+    rows.forEach(function (r) { var y = r.date.slice(0, 4); if (!years[y]) { years[y] = []; order.push(y); } years[y].push(r); });
+    var cells = function (r) { return '<td class="num">' + inr.format(r.v) + '</td><td class="num">' + inr.format(r.bal) + '</td><td class="num">' + inr.format(r.emis) + '</td><td class="num">' + inr.format(r.cash) + '</td><td class="num ' + (r.pl >= 0 ? "pos" : "neg") + '">' + (r.pl >= 0 ? "+" : "−") + inr.format(Math.abs(r.pl)) + '</td><td class="num ' + (r.pl >= 0 ? "pos" : "neg") + '">' + (r.ret * 100).toFixed(1) + "%</td>"; };
+    $("hl-sell").innerHTML = '<thead><tr><th>Year</th><th class="num">Sale value</th><th class="num">Loan to repay</th><th class="num">EMIs paid</th><th class="num">Your cash in</th><th class="num">Profit / loss</th><th class="num">On your cash</th></tr></thead><tbody>' +
+      order.map(function (y) {
+        var Y = years[y], last = Y[Y.length - 1], open = hlSellOpen[y];
+        return '<tr class="hl-year" data-hlsy="' + y + '"><td><span class="caret">' + (open ? "▾" : "▸") + "</span>" + y + "<small>at year end</small></td>" + cells(last) + "</tr>" +
+          (open ? Y.map(function (r) { return '<tr class="hl-m' + (cur && r.date === cur.date ? " done" : r.date > t ? "" : " done") + '"><td>' + fmtDate(r.date) + " · after EMI " + r.n + (cur && r.date === cur.date ? "<small>this month</small>" : "") + "</td>" + cells(r) + "</tr>"; }).join("") : "");
+      }).join("") + "</tbody>";
+  }
   // ---------- Car loan (a reference tile on the dashboard; not taken off net worth) ----------
   // From the SBI arrangement letter of 15 Feb 2024 (application 304240209019155). Fixed rate, EMI on the 15th from Mar 2024.
   var CL = {
