@@ -5236,7 +5236,8 @@
     $("ct-total").textContent = inr.format(eq);
     $("ct-total-s").innerHTML = '<span class="' + (tot >= 0 ? "pos" : "neg") + '">' + ctSigned(tot) + " (" + ctPct(tot / start) + ")</span> on " + inr.format(start) + (trackFrom ? " · tracking since " + fmtDate(trackFrom) : " · tracking starts with your first executed buy") +
       (last ? " · prices as of NSE close " + fmtDate(last.d) : trackFrom ? " · first update after the next NSE close" : "") + (prev ? ' · <span class="' + (Number(last.equity) >= Number(prev.equity) ? "pos" : "neg") + '">' + ctSigned(Number(last.equity) - Number(prev.equity)) + "</span> on the day" : "");
-    var k = function (l, a, d, cls) { return '<div><div class="l">' + l + '</div><div class="a ' + (cls || "") + '">' + a + '</div><div class="d">' + (d || "") + "</div></div>"; };
+    // Tiles show the label and the figure only
+    var k = function (l, a, d, cls) { return '<div><div class="l">' + l + '</div><div class="a ' + (cls || "") + '">' + a + "</div></div>"; };
     $("ct-kpis").innerHTML =
       k("Total profit / loss", ctSigned(tot), "realised + unrealised, after costs", tot >= 0 ? "pos" : "neg") +
       k("Return on unit value", ctPct(uvRet, 2), "unit value " + uvNow.toFixed(2) + " (100 at the start) · ₹" + (start / 1e5).toFixed(1).replace(/\.0$/, "") + " lakh put in so far · " + (deployed ? ctPct(tradePnl / deployed, 2) + " on money put into trades" : "no trades yet"), tot >= 0 ? "pos" : "neg") +
@@ -5249,8 +5250,7 @@
       k("Max drawdown", dd ? ctPct(dd) : "–", "on unit value, from its highest", dd < -0.15 ? "neg" : "") +
       k("Nifty 500 TRI since first buy", nRet == null ? "–" : ctPct(nRet), nRet == null ? "objective: TRI + 5 pts a year" : "book " + ctPct(uvRet) + " · " + (uvRet - nRet >= 0 ? "ahead by " : "behind by ") + Math.abs((uvRet - nRet) * 100).toFixed(1) + " pts · objective TRI + 5 pts a year") +
       k("Paper book", shEq == null ? "–" : inr.format(shEq), shEq == null ? "starts " + fmtDate(c.shadow_start || "2026-12-07") + " with " + inr.format(Number(c.shadow_capital || 200000)) : ctPct(shEq / Number(c.shadow_capital || 200000) - 1) + " · " + shOpen + " open · " + (shDd < -0.0005 ? ctPct(shDd) + " from its peak" : "at its peak"), shEq == null ? "" : shEq >= Number(c.shadow_capital || 200000) ? "pos" : "neg") +
-      k("Average excess per trade", avgEx == null ? "–" : ctPct(avgEx), "closed trades vs Nifty 500 over the same days", avgEx == null ? "" : avgEx >= 0 ? "pos" : "neg") +
-      k("Last refresh", ct.run ? new Date(ct.run.at).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "numeric", minute: "2-digit" }) : "–", ct.run ? (ct.run.ok ? "ran fine" : "had a problem") : "waiting for the first run", ct.run && !ct.run.ok ? "neg" : "");
+      k("Average excess per trade", avgEx == null ? "–" : ctPct(avgEx), "closed trades vs Nifty 500 over the same days", avgEx == null ? "" : avgEx >= 0 ? "pos" : "neg");
 
     // Review gates (IPS section 12) are judged on the paper book: the first review is after 25 closed paper trades or
     // 6 months. The drawdown gate is the live book's unit value.
@@ -5273,11 +5273,11 @@
     var g5 = !pc.length ? pill("ok", "–") : b5 ? pill("watch", "Review") : pill("ok", "OK");
     $("ct-gates").innerHTML =
       (c.paused ? '<div class="ct-pause"><b>New buys are paused</b> since ' + fmtDate(c.paused_since) + ": the book fell 20% below its peak. Open positions keep their stops. Buying resumes when the paper book is back within 10% of its own peak (now " + (shDd < -0.0005 ? ctPct(shDd) + " from it" : "at its peak") + ").</div>" : "") +
-      "<div>" + g1 + "<b>First review</b><br>" + pc.length + " of 25 closed paper trades · " + months.toFixed(1) + " of 6 months · no rule changes before it</div>" +
-      "<div>" + g2 + "<b>Hard stops</b> (paper)<br>" + hs + " of " + pc.length + " exits (" + Math.round(hsShare * 100) + "%) · about 25% expected · stop and review above 30% after 25 exits</div>" +
-      "<div>" + g3 + "<b>Excess vs Nifty 500 TRI</b> (paper)<br>" + (pAvgEx == null ? "no closed trades yet" : ctPct(pAvgEx, 2) + " average over " + pex.length + " trades") + " · stop the strategy if negative after 40</div>" +
-      "<div>" + g4 + "<b>Drawdown</b> (live)<br>" + (curDd < -0.0005 ? ctPct(curDd) + " from the peak" : "at the peak") + " on unit value · worst in backtest −19.5% · new buys pause at −20%</div>" +
-      "<div>" + g5 + "<b>Day-60 exits</b> (paper)<br>" + d60 + " of " + pc.length + " exits (" + Math.round(d60Share * 100) + "%) · about 26% expected · review signal quality above 40%</div>";
+      "<div>" + g1 + "<b>First review</b></div>" +
+      "<div>" + g2 + "<b>Hard stops</b> (paper)</div>" +
+      "<div>" + g3 + "<b>Excess vs Nifty 500 TRI</b> (paper)</div>" +
+      "<div>" + g4 + "<b>Drawdown</b> (live)</div>" +
+      "<div>" + g5 + "<b>Day-60 exits</b> (paper)</div>";
     ctGatesText = [["First review", reviewDue ? "due" : "not yet"], ["Hard stops", !pc.length ? "–" : b2 ? "breached" : "OK"], ["Excess vs TRI", pAvgEx == null ? "–" : b3 ? "breached" : "OK"], ["Drawdown", c.paused ? "paused" : "OK"], ["Day-60 exits", !pc.length ? "–" : b5 ? "review" : "OK"]];
 
     // Review comparisons on closed paper trades (IPS section 12): add-ons vs first buys, tier 1 vs the rest, bulk vs block
