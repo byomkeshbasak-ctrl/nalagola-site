@@ -5848,7 +5848,33 @@
       if (g > 0 && oth.gold) return g * Number(oth.gold.value) * k / 24;
     }
     if (i.kind === "trading") return (Number(i.value) || 0) + brokerMoves(i).sum;
+    if (i.kind === "insurance") return insGrowth(i).value;
     return Number(i.value) || 0;
+  }
+  // Insurance with a surrender / fund value grows at the policy's rate (default 6% a year), compounded monthly: the value
+  // entered steps up once a month on the same day of the month. Each premium paid after that date (a household expense in
+  // "Insurance premium" within 10% of the policy's premium) is added to the value in the month it was paid and grows from there.
+  function insMonths(from, to) { var n = 0; while (n < 1200 && addMonths(from, n + 1) <= to) n++; return n; }
+  function insGrowth(i) {
+    var d = i.details || {}, base = Number(i.value) || 0, t = todayISO(), out = { value: base, months: 0, paid: [], rate: 0 };
+    if (!base || !i.as_of || /^(Term|Health|Vehicle)$/.test(d.type || "")) return out;
+    var rate = d.growth === undefined || d.growth === "" ? 6 : toNum(d.growth), mf = Math.pow(1 + rate / 100, 1 / 12), prem = toNum(d.premium);
+    out.rate = rate; out.months = insMonths(i.as_of, t);
+    var v = base * Math.pow(mf, out.months);
+    if (prem > 0 && d.freq !== "Single") (typeof ex !== "undefined" ? ex.list : []).forEach(function (x) {
+      if (x.category !== "Insurance premium" || !(x.exp_date > i.as_of) || x.exp_date > t) return;
+      var a = Number(x.amount) || 0; if (Math.abs(a - prem) > prem * 0.1) return;
+      out.paid.push({ d: x.exp_date, amt: a }); v += a * Math.pow(mf, insMonths(x.exp_date, t));
+    });
+    out.value = Math.round(v); return out;
+  }
+  // Next premium date: once a premium is paid within 60 days before (or any time after) the due date, the due date rolls on
+  function insNextDue(i) {
+    var d = i.details || {}, nd = d.next_due; if (!nd) return nd;
+    var step = { Monthly: 1, Quarterly: 3, "Half-yearly": 6, Yearly: 12 }[d.freq || "Yearly"]; if (!step) return nd;
+    var paid = insGrowth(i).paid.map(function (p) { return p.d; }).sort(), k = 0;
+    while (k < 100 && paid.some(function (p) { return p >= addMonths(nd, -2); })) { var hit = paid.findIndex(function (p) { return p >= addMonths(nd, -2); }); paid.splice(hit, 1); nd = addMonths(nd, step); k++; }
+    return nd;
   }
   // A broker's trading balance = the balance last entered + everything that moved through it on or after that date:
   // fund purchases (−) and redemptions (+) booked to this broker, share buys (−) and sales (+) with this broker,
@@ -5894,10 +5920,13 @@
         ["Due by", function (i) { return dt(i.details.due); }], ["Outstanding", function (i) { return '<b class="' + (i.kind === "loan_taken" ? "neg" : "") + '">' + inr.format(itemValue(i)) + "</b>"; }, 1]] },
     insurance: { kinds: ["insurance"], word: "policy", fields: [["name", "Policy", "text", "e.g. Term plan"], ["institution", "Insurer", "text"], ["type", "Type", "select", ["Term", "Health", "Endowment / money-back", "ULIP", "Vehicle", "Other"], "d"],
       ["sum_assured", "Cover / sum assured (₹)", "money", "d"], ["premium", "Premium (₹)", "money", "d"], ["freq", "Paid", "select", ["Yearly", "Half-yearly", "Quarterly", "Monthly", "Single"], "d"], ["next_due", "Next premium due", "date", "d"],
-      ["maturity", "Ends / matures on", "date", "d"], ["value", "Current value (₹, 0 for term/health)", "money"], ["as_of", "Value as of", "date"]],
+      ["maturity", "Ends / matures on", "date", "d"], ["value", "Current value (₹, 0 for term/health)", "money"], ["as_of", "Value as of", "date"], ["growth", "Growth a year (%)", "num", "d"]],
       cols: [["Policy", function (i) { return esc(i.name) + "<small>" + esc([i.institution, i.details.type].filter(Boolean).join(" · ")) + "</small>"; }], ["Cover", function (i) { return money(i.details.sum_assured); }, 1],
-        ["Premium", function (i) { return i.details.premium ? inr.format(toNum(i.details.premium)) + "<small>" + esc(i.details.freq || "") + "</small>" : "–"; }, 1], ["Next due", function (i) { return dueTag(i.details.next_due); }],
-        ["Ends", function (i) { return dt(i.details.maturity); }], ["Value", function (i) { return inr.format(itemValue(i)); }, 1]] },
+        ["Premium", function (i) { return i.details.premium ? inr.format(toNum(i.details.premium)) + "<small>" + esc(i.details.freq || "") + "</small>" : "–"; }, 1], ["Next due", function (i) { return dueTag(insNextDue(i)); }],
+        ["Ends", function (i) { return dt(i.details.maturity); }], ["Value", function (i) {
+          var g = insGrowth(i);
+          return inr.format(g.value) + (g.rate ? "<small>" + g.rate + "% a year from " + inr.format(Number(i.value) || 0) + " on " + fmtDate(i.as_of) + (g.paid.length ? " + " + g.paid.length + " premium" + (g.paid.length > 1 ? "s" : "") + " paid" : "") + "</small>" : "");
+        }, 1]] },
     trading: { kinds: ["trading"], word: "broker", fields: [["name", "Broker", "select", ["Zerodha", "Angel One", "5 Paisa", "Upstox", "Groww", "Other"]], ["institution", "Account / client ID (optional)", "text"], ["value", "Cash balance (₹)", "money"], ["as_of", "Balance as of", "date"], ["margin", "Margin used (₹, optional)", "money", "d"]],
       cols: [["Broker", function (i) { return esc(i.name) + "<small>" + esc(i.institution || "") + "</small>"; }], ["Margin used", function (i) { return money(i.details.margin); }, 1], ["Cash balance", function (i) { var c = brokerMoves(i); return '<span class="' + (itemValue(i) < 0 ? "neg" : "") + '">' + inr.format(itemValue(i)) + "</span>" + (c.list.length ? '<small><button class="icon-btn" type="button" data-tmov="' + i.id + '">' + (oth.tOpen[i.id] ? "Hide" : c.list.length + " movement" + (c.list.length > 1 ? "s" : "")) + " since " + fmtDate(i.as_of) + "</button></small>" : ""); }, 1], ["As of", function (i) { return fmtDate(i.as_of); }]] }
   };
@@ -5956,6 +5985,7 @@
       }).join("") + "</tbody>" : '<tbody><tr><td class="empty">Nothing added yet. Use the button above to add one.</td></tr></tbody>';
     $(tab + "-note").textContent = tab === "gold" ? "Gold value moves with the 24k rate every day; 22k is counted at 22/24 and 18k at 18/24 of it." :
       tab === "epf" ? "Months in italics are estimated: each month's contribution is added on the 20th of the next month, with interest at the PF rate. When the statement arrives, enter that month's real figures in the last line and the estimate is replaced." :
+      tab === "insurance" ? "Savings policies grow at their growth rate (6% a year unless you set another), stepping up once a month from the value entered. A premium you record under Expenses → Insurance premium (within 10% of the policy's premium) is added to the value that month and the next due date moves on. Term, health and vehicle cover carry no value." :
       tab === "trading" ? "Each balance moves with fund purchases and redemptions booked to that broker, your share trades there, and transfers to or from it (Banks tab → Transfer money). When you re-enter a balance from the broker's funds page, give it today's date so nothing is counted twice." : "Update the balance whenever you get a new statement.";
   }
   function renderEpf(list) {
@@ -6227,6 +6257,7 @@
   // Expenses start with the tracker (01 Nov 2026), or earlier where a card's statement cycle began before that
   function exStart() { var d = START_DATE; (state.cards || []).forEach(function (c) { if (c.opening_date && c.opening_date < d) d = c.opening_date; }); return d; }
   function renderExpenses() {
+    if (oth.loaded) renderItems("insurance");   // premiums paid move the insurance value
     var all = ex.view === "all", m = ex.month, EXS = exStart();
     var inView = function (d) { return all ? d >= EXS : d.slice(0, 7) === m; };
     var list = exAll().filter(function (x) { return inView(x.exp_date); }).sort(function (a, b) { return a.exp_date < b.exp_date ? 1 : a.exp_date > b.exp_date ? -1 : 0; });
