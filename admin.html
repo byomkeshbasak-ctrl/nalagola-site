@@ -979,6 +979,7 @@
             <div class="seg" id="led-view" role="group" aria-label="Period" hidden><button type="button" data-view="month" aria-pressed="true">Month</button><button type="button" data-view="all" aria-pressed="false">Overall</button></div>
             <span class="list-total">Total <b id="list-total">₹0</b></span>
             <button class="ghost" id="export-btn" type="button">Export CSV</button>
+            <button class="primary" id="exp-add" type="button" hidden>Add expense</button>
           </div>
           <div class="fbar" id="sx-fbar" hidden><label>Category <select data-f="cat"></select></label><label>From <input type="date" data-f="from"></label><label>To <input type="date" data-f="to"></label><label>Sort <select data-f="sort"><option value="date-desc">Newest first</option><option value="date-asc">Oldest first</option><option value="amount-desc">Highest total first</option><option value="amount-asc">Lowest total first</option></select></label><button class="ghost" type="button" data-f="clear" hidden>Clear filters</button><span class="fbar-n"></span></div>
           <div class="fbar" id="si-fbar" hidden><label>Type <select data-f="cat"></select></label><label>From <input type="date" data-f="from"></label><label>To <input type="date" data-f="to"></label><label>Sort <select data-f="sort"><option value="date-desc">Newest first</option><option value="date-asc">Oldest first</option><option value="amount-desc">Highest amount first</option><option value="amount-asc">Lowest amount first</option><option value="cat-asc">Type A–Z</option><option value="cat-desc">Type Z–A</option><option value="src-asc">From A–Z</option><option value="src-desc">From Z–A</option></select></label><button class="ghost" type="button" data-f="clear" hidden>Clear filters</button><span class="fbar-n"></span></div>
@@ -1495,7 +1496,10 @@
     if (tab === "dues") { resetDuesForm(); renderDues(); }
     if (tab === "book") renderBook();
     if (tab === "sales") renderMonths();
-    $("ledger-form-card").hidden = tab === "expenses";
+    if (tab !== "expenses") state.expAdding = false;
+    $("ledger-form-card").hidden = tab === "expenses" && !state.expAdding && !state.editing;
+    $("export-btn").hidden = tab === "expenses";
+    $("exp-add").hidden = tab !== "expenses";
     $("ledger-cat-card").hidden = tab !== "expenses";
     $("inc-cat-card").hidden = tab !== "income";
   }
@@ -4902,14 +4906,17 @@
     $("form-title").textContent = (row ? "Edit " : "Add ") + T.label;
     var html = '<div class="row-2">' + fieldHTML(T.fields[0], row) + fieldHTML(T.fields[1], row) + "</div>";
     T.fields.slice(2).forEach(function (fd) { html += fieldHTML(fd, row); });
+    var canCancel = row || (state.tab === "expenses" && state.expAdding);
     html += '<div class="form-actions"><button class="primary" type="submit">' + (row ? "Save changes" : "Add " + T.label) + "</button>" +
-      (row ? '<button class="ghost" type="button" id="cancel-edit">Cancel</button>' : "") + "</div>";
+      (canCancel ? '<button class="ghost" type="button" id="cancel-edit">Cancel</button>' : "") + "</div>";
     f.innerHTML = html;
-    if (state.tab === "expenses") $("ledger-form-card").hidden = !row;
-    if (row) $("cancel-edit").addEventListener("click", function () { state.editing = null; renderForm(); });
+    if (state.tab === "expenses") { $("ledger-form-card").hidden = !row && !state.expAdding; $("exp-add").textContent = state.expAdding && !row ? "Close form" : "Add expense"; }
+    if (canCancel) $("cancel-edit").addEventListener("click", function () { state.editing = null; state.expAdding = false; renderForm(); });
   }
   function fieldHTML(fd, row) {
     var val = row ? row[fd.name] : (fd.type === "date" ? defaultDate() : (fd.def || ""));
+    // Added from the Expenses tab: usually a payment from the bank or cash credit, not the till
+    if (!row && state.tab === "expenses" && fd.name === "paid_from") val = "bank";
     if (val == null) val = "";
     if (fd.type === "sourcepick") return '<label>' + fd.label + sourcePicker(val, "f-" + fd.name) + "</label>";
     if (fd.type === "select") {
@@ -4939,7 +4946,7 @@
     btn.disabled = false;
     if (res.error) { toast("Couldn't save: " + res.error.message); return; }
     toast(state.editing ? "Changes saved" : "Saved");
-    var d = payload[T.dateCol]; state.editing = null;
+    var d = payload[T.dateCol]; state.editing = null; state.expAdding = false;
     if (d.slice(0, 7) !== state.month) { state.month = d.slice(0, 7); $("month").value = state.month; }
     await loadMonth(); renderForm();
   });
@@ -5026,7 +5033,7 @@
     $("sx-fbar").hidden = !all.length;
     var rows = tfApply("sx", all, { cat: function (r) { return r.category; }, date: function (r) { return r.expense_date; }, lo: b.lo, hi: b.hi });
     $("list-total").textContent = inr2.format(sum(rows));
-    if (!all.length) { state.ledShown = []; tbl.innerHTML = '<tr><td class="empty">No expenses ' + (state.ledView === "all" ? "recorded yet" : "this month yet") + '. Add them from the Daily ledger.</td></tr>'; return; }
+    if (!all.length) { state.ledShown = []; tbl.innerHTML = '<tr><td class="empty">No expenses ' + (state.ledView === "all" ? "recorded yet" : "this month yet") + '. Use Add expense above, or the Daily ledger.</td></tr>'; return; }
     if (!rows.length) { state.ledShown = []; tbl.innerHTML = '<tr><td class="empty">No expenses match these filters.</td></tr>'; return; }
     var by = {};
     rows.forEach(function (r) { (by[r.expense_date] = by[r.expense_date] || []).push(r); });
@@ -5122,6 +5129,10 @@
     }
   });
 
+  $("exp-add").addEventListener("click", function () {
+    state.editing = null; state.expAdding = !state.expAdding; renderForm();
+    if (state.expAdding) { $("ledger-form-card").scrollIntoView({ behavior: "smooth", block: "start" }); var a = $("f-amount"); if (a) setTimeout(function () { a.focus(); }, 300); }
+  });
   $("export-btn").addEventListener("click", function () {
     var T = LEDGERS[state.tab], rows = (state.tab === "expenses" || state.tab === "income") && state.ledShown ? state.ledShown : ledRows(state.tab);
     if (!rows.length) { toast("Nothing to export" + ((state.tab === "expenses" || state.tab === "income") && ledRows(state.tab).length ? " with these filters." : " for this month.")); return; }
