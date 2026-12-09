@@ -5868,6 +5868,14 @@
     });
     out.value = Math.round(v); return out;
   }
+  // Value expected at maturity: today's value and each premium still to come, grown at the policy's rate to the maturity date
+  function insMaturity(i) {
+    var d = i.details || {}, g = insGrowth(i), mat = d.maturity, t = todayISO(); if (!g.rate || !mat || mat <= t) return 0;
+    var mf = Math.pow(1 + g.rate / 100, 1 / 12), v = g.value * Math.pow(mf, insMonths(t, mat)), prem = toNum(d.premium);
+    var step = { Monthly: 1, Quarterly: 3, "Half-yearly": 6, Yearly: 12 }[d.freq || "Yearly"], nd = insNextDue(i), k = 0;
+    if (prem > 0 && step && nd) while (k < 600 && nd < mat) { v += prem * Math.pow(mf, insMonths(nd, mat)); nd = addMonths(nd, step); k++; }
+    return Math.round(v);
+  }
   // Next premium date: once a premium is paid within 60 days before (or any time after) the due date, the due date rolls on
   function insNextDue(i) {
     var d = i.details || {}, nd = d.next_due; if (!nd) return nd;
@@ -5970,6 +5978,9 @@
       var cover = list.reduce(function (x, i) { return x + toNum(i.details.sum_assured); }, 0), yearly = list.reduce(function (x, i) { return x + annualPremium(i); }, 0);
       $(tab + "-total-s").textContent = "Current value counts towards net worth; cover does not";
       kp = k("Total cover", inr.format(cover), list.length + " policies") + k("Premiums a year", inr.format(yearly), "All policies") + k("Current value", inr.format(tot), "Surrender / fund value");
+      var mats = list.filter(function (i) { return insMaturity(i) > 0; });
+      if (mats.length) { var mv = mats.reduce(function (x, i) { return x + insMaturity(i); }, 0), last = mats.reduce(function (x, i) { return i.details.maturity > x ? i.details.maturity : x; }, "");
+        kp += k("Expected at maturity", inr.format(mv), (mats.length === 1 ? fmtDate(last) + " · " + insGrowth(mats[0]).rate + "% a year" : "By " + fmtDate(last))); }
     } else {
       var latest = list.reduce(function (x, i) { return i.as_of > x ? i.as_of : x; }, "");
       $(tab + "-total-s").textContent = list.length ? list.length + " " + c.word + (list.length > 1 ? "s" : "") + " · latest balance " + fmtDate(latest) : "Nothing added yet";
@@ -5985,7 +5996,7 @@
       }).join("") + "</tbody>" : '<tbody><tr><td class="empty">Nothing added yet. Use the button above to add one.</td></tr></tbody>';
     $(tab + "-note").textContent = tab === "gold" ? "Gold value moves with the 24k rate every day; 22k is counted at 22/24 and 18k at 18/24 of it." :
       tab === "epf" ? "Months in italics are estimated: each month's contribution is added on the 20th of the next month, with interest at the PF rate. When the statement arrives, enter that month's real figures in the last line and the estimate is replaced." :
-      tab === "insurance" ? "Savings policies grow at their growth rate (6% a year unless you set another), stepping up once a month from the value entered. A premium you record under Expenses → Insurance premium (within 10% of the policy's premium) is added to the value that month and the next due date moves on. Term, health and vehicle cover carry no value." :
+      tab === "insurance" ? "Savings policies grow at their own growth rate (set on each policy; 6% a year if left blank), stepping up once a month from the value entered. A premium you record under Expenses → Insurance premium (within 10% of the policy's premium) is added to the value that month and the next due date moves on. Term, health and vehicle cover carry no value." :
       tab === "trading" ? "Each balance moves with fund purchases and redemptions booked to that broker, your share trades there, and transfers to or from it (Banks tab → Transfer money). When you re-enter a balance from the broker's funds page, give it today's date so nothing is counted twice." : "Update the balance whenever you get a new statement.";
   }
   function renderEpf(list) {
