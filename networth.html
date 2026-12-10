@@ -5601,12 +5601,22 @@
       if (info) info.innerHTML = g ? "Kite SL " + inr2.format(g.trigger_price) + " · " + g.qty + " shares · limit " + inr2.format(g.limit_price) + (g.trigger_id ? " · GTT #" + g.trigger_id : "") + (changed ? ' · <span class="neg">book stop moved from ' + inr2.format(placedAt) + " to " + inr2.format(stop) + "</span>" : "") +
         (g.created_at && (Date.now() - new Date(g.created_at)) / 864e5 > 330 ? ' · <span class="neg">GTT placed ' + fmtDate(String(g.created_at).slice(0, 10)) + ": Zerodha GTTs lapse after a year, renew it</span>" : "") : "Not placed on Kite yet";
     });
+    // Yesterday's close for today's gain: the Stocks price row keeps the previous close once today's prices are in;
+    // before that, its price (or the book's last close) is still yesterday's close
+    function ctPrevClose(p) {
+      var t = todayISO(), sp = st.prices && st.prices[p.symbol];
+      if (sp && sp.price_date === t && Number(sp.prev_close) > 0) return Number(sp.prev_close);
+      if (sp && sp.price_date < t && Number(sp.price) > 0) return Number(sp.price);
+      if (p.last_date && p.last_date < t && Number(p.last_close) > 0) return Number(p.last_close);
+      return null;
+    }
     // Open positions: live price and P&L (falls back to the last NSE close)
     (ct.pos || []).filter(function (p) { return p.status === "open"; }).forEach(function (p) {
       var pr = kt.prices[p.symbol]; if (!pr) return;
       var q2 = Number(p.qty), ep = Number(p.entry_price), lv = Number(pr.price), pl = q2 * (lv - ep) - Number(p.cost_in || 0);
       var c1 = document.querySelector('.ct-oplive[data-pos="' + p.id + '"]'), c2 = document.querySelector('.ct-oppl[data-pos="' + p.id + '"]');
-      if (c1) { c1.innerHTML = inr2.format(lv) + ' <span class="ct-dim">live</span>'; c1.title = "Live from " + pr.src + (kt.at ? " at " + kt.at.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) : "") + " · last close " + inr2.format(p.last_close); }
+      if (c1) { var pc = ctPrevClose(p), dg = pc ? lv / pc - 1 : null;
+        c1.innerHTML = inr2.format(lv) + (dg == null ? "" : ' <span class="' + (dg >= 0 ? "pos" : "neg") + '" style="font-size:.85em">' + ctPct(dg) + "</span>"); c1.title = "Live from " + pr.src + (kt.at ? " at " + kt.at.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) : "") + " · last close " + inr2.format(p.last_close); }
       if (c2) { c2.className = "num ct-oppl " + (pl >= 0 ? "pos" : "neg"); c2.innerHTML = ctSigned(pl) + ' <span class="ct-dim">' + ctPct(lv / ep - 1) + "</span>"; }
     });
     // Buy buttons, buy limit and live prices (row) + order details (panel)
