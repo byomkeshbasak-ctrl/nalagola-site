@@ -5310,21 +5310,21 @@
     var xirr = ctXirr(flows), spanDays = flows.length ? (new Date(flows[flows.length - 1].d) - new Date(flows[0].d)) / 864e5 : 0;
     var deployed = ct.pos.reduce(function (a, p) { return a + Number(p.qty) * Number(p.entry_price) + Number(p.cost_in); }, 0);
     var tradePnl = real + unreal;
-    // Headline: the capital deployed, i.e. what the open positions cost (buy value + charges)
+    // Headline: current value of the open positions; the first tile has what they cost (buy value + charges)
     var costIn = open.reduce(function (a, p) { return a + Number(p.qty) * Number(p.entry_price) + Number(p.cost_in || 0); }, 0);
-    $("ct-total").textContent = inr.format(costIn);
-    $("ct-total-s").innerHTML = "Invested in " + open.length + " open position" + (open.length === 1 ? "" : "s") + ' · <span class="' + (unreal >= 0 ? "pos" : "neg") + '">' + ctSigned(unreal) + (costIn ? " (" + ctPct(unreal / costIn) + ")" : "") + "</span> unrealised" + (trackFrom ? " · tracking since " + fmtDate(trackFrom) : " · tracking starts with your first executed buy") +
+    $("ct-total").textContent = inr.format(inv);
+    $("ct-total-s").innerHTML = '<span class="' + (unreal >= 0 ? "pos" : "neg") + '">' + ctSigned(unreal) + (costIn ? " (" + ctPct(unreal / costIn) + ")" : "") + "</span> on " + inr.format(costIn) + " invested in " + open.length + " open position" + (open.length === 1 ? "" : "s") + (trackFrom ? " · tracking since " + fmtDate(trackFrom) : " · tracking starts with your first executed buy") +
       (isLive && kt.at ? " · live prices " + kt.at.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) : last ? " · prices as of NSE close " + fmtDate(last.d) : trackFrom ? " · first update after the next NSE close" : "") + (prev ? ' · <span class="' + (Number(last.equity) >= Number(prev.equity) ? "pos" : "neg") + '">' + ctSigned(Number(last.equity) - Number(prev.equity)) + "</span> on the day" : "");
     // Tiles show the label and the figure only
     var k = function (l, a, d, cls) { return '<div><div class="l">' + l + '</div><div class="a ' + (cls || "") + '">' + a + "</div></div>"; };
     $("ct-kpis").innerHTML =
+      k("Invested value", inr.format(costIn), "") +
       k("Total profit / loss", ctSigned(tot), "realised + unrealised, after costs", tot >= 0 ? "pos" : "neg") +
       // Total return: realised + unrealised profit (after costs) on the money put into trades
       k("Total return", deployed ? ctPct(tradePnl / deployed, 2) : "–", "", deployed ? (tradePnl >= 0 ? "pos" : "neg") : "") +
       k("XIRR", xirr == null ? "–" : ctPct(xirr), xirr == null ? "needs at least one trade" : "a year, on money put into trades" + (spanDays < 90 ? " · jumpy for the first 3 months" : ""), xirr == null ? "" : xirr >= 0 ? "pos" : "neg") +
       k("Realised", ctSigned(real), closed.length + " closed trade" + (closed.length === 1 ? "" : "s"), real >= 0 ? "pos" : "neg") +
       k("Unrealised", ctSigned(unreal), "on " + open.length + " open", unreal >= 0 ? "pos" : "neg") +
-      k("Current value", inr.format(inv), "open positions at " + (isLive ? "live" : "closing") + " prices") +
       k("Cash free", inr.format(cash), "next position ≈ " + inr.format(Number(c.pos_pct) * eq)) +
       k("Open positions", open.length + " / " + c.max_open, "cost " + inr.format(cost) + " · now " + inr.format(inv)) +
       k("Win rate", closed.length ? Math.round(wins / closed.length * 100) + "%" : "–", closed.length ? wins + " of " + closed.length + " closed in profit" : "no closed trades yet") +
