@@ -5310,8 +5310,10 @@
     var xirr = ctXirr(flows), spanDays = flows.length ? (new Date(flows[flows.length - 1].d) - new Date(flows[0].d)) / 864e5 : 0;
     var deployed = ct.pos.reduce(function (a, p) { return a + Number(p.qty) * Number(p.entry_price) + Number(p.cost_in); }, 0);
     var tradePnl = real + unreal;
-    $("ct-total").textContent = inr.format(eq);
-    $("ct-total-s").innerHTML = '<span class="' + (tot >= 0 ? "pos" : "neg") + '">' + ctSigned(tot) + " (" + ctPct(tot / start) + ")</span> on " + inr.format(start) + (trackFrom ? " · tracking since " + fmtDate(trackFrom) : " · tracking starts with your first executed buy") +
+    // Headline: the capital deployed, i.e. what the open positions cost (buy value + charges)
+    var costIn = open.reduce(function (a, p) { return a + Number(p.qty) * Number(p.entry_price) + Number(p.cost_in || 0); }, 0);
+    $("ct-total").textContent = inr.format(costIn);
+    $("ct-total-s").innerHTML = "Invested in " + open.length + " open position" + (open.length === 1 ? "" : "s") + ' · <span class="' + (unreal >= 0 ? "pos" : "neg") + '">' + ctSigned(unreal) + (costIn ? " (" + ctPct(unreal / costIn) + ")" : "") + "</span> unrealised" + (trackFrom ? " · tracking since " + fmtDate(trackFrom) : " · tracking starts with your first executed buy") +
       (isLive && kt.at ? " · live prices " + kt.at.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) : last ? " · prices as of NSE close " + fmtDate(last.d) : trackFrom ? " · first update after the next NSE close" : "") + (prev ? ' · <span class="' + (Number(last.equity) >= Number(prev.equity) ? "pos" : "neg") + '">' + ctSigned(Number(last.equity) - Number(prev.equity)) + "</span> on the day" : "");
     // Tiles show the label and the figure only
     var k = function (l, a, d, cls) { return '<div><div class="l">' + l + '</div><div class="a ' + (cls || "") + '">' + a + "</div></div>"; };
@@ -5322,13 +5324,13 @@
       k("XIRR", xirr == null ? "–" : ctPct(xirr), xirr == null ? "needs at least one trade" : "a year, on money put into trades" + (spanDays < 90 ? " · jumpy for the first 3 months" : ""), xirr == null ? "" : xirr >= 0 ? "pos" : "neg") +
       k("Realised", ctSigned(real), closed.length + " closed trade" + (closed.length === 1 ? "" : "s"), real >= 0 ? "pos" : "neg") +
       k("Unrealised", ctSigned(unreal), "on " + open.length + " open", unreal >= 0 ? "pos" : "neg") +
+      k("Current value", inr.format(inv), "open positions at " + (isLive ? "live" : "closing") + " prices") +
       k("Cash free", inr.format(cash), "next position ≈ " + inr.format(Number(c.pos_pct) * eq)) +
       k("Open positions", open.length + " / " + c.max_open, "cost " + inr.format(cost) + " · now " + inr.format(inv)) +
       k("Win rate", closed.length ? Math.round(wins / closed.length * 100) + "%" : "–", closed.length ? wins + " of " + closed.length + " closed in profit" : "no closed trades yet") +
       k("Max drawdown", dd ? ctPct(dd) : "–", "on unit value, from its highest", dd < -0.15 ? "neg" : "") +
       k("Nifty 500 TRI since first buy", nRet == null ? "–" : ctPct(nRet), nRet == null ? "objective: TRI + 5 pts a year" : "book " + ctPct(uvRet) + " · " + (uvRet - nRet >= 0 ? "ahead by " : "behind by ") + Math.abs((uvRet - nRet) * 100).toFixed(1) + " pts · objective TRI + 5 pts a year") +
-      k("Paper book", shEq == null ? "–" : inr.format(shEq), shEq == null ? "starts " + fmtDate(c.shadow_start || "2026-12-07") + " with " + inr.format(Number(c.shadow_capital || 200000)) : ctPct(shEq / Number(c.shadow_capital || 200000) - 1) + " · " + shOpen + " open · " + (shDd < -0.0005 ? ctPct(shDd) + " from its peak" : "at its peak"), shEq == null ? "" : shEq >= Number(c.shadow_capital || 200000) ? "pos" : "neg") +
-      k("Average excess per trade", avgEx == null ? "–" : ctPct(avgEx), "closed trades vs Nifty 500 over the same days", avgEx == null ? "" : avgEx >= 0 ? "pos" : "neg");
+      k("Paper book", shEq == null ? "–" : inr.format(shEq), shEq == null ? "starts " + fmtDate(c.shadow_start || "2026-12-07") + " with " + inr.format(Number(c.shadow_capital || 200000)) : ctPct(shEq / Number(c.shadow_capital || 200000) - 1) + " · " + shOpen + " open · " + (shDd < -0.0005 ? ctPct(shDd) + " from its peak" : "at its peak"), shEq == null ? "" : shEq >= Number(c.shadow_capital || 200000) ? "pos" : "neg") ;
 
     // Review gates (IPS section 12) are judged on the paper book: the first review is after 25 closed paper trades or
     // 6 months. The drawdown gate is the live book's unit value.
