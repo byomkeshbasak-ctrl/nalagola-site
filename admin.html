@@ -365,6 +365,8 @@
   .exb .note { font-size: 0.76rem; color: var(--muted); margin: 0; }
   .exb .ex-st { font-size: 0.8rem; }
   .exb-head .exb-dt { display: flex; align-items: center; gap: 6px; }
+  .bvb-pick { margin-top: 10px; }
+  .bvb-pick select { min-width: 260px; }
   .exb-rem { display: flex !important; align-items: center; gap: 8px; font-size: 0.8rem !important; }
   .exb-rem input { width: auto; }
   .exb .linkish { background: none; border: 0; padding: 0; color: var(--gold, #d9b26f); text-decoration: underline; cursor: pointer; font-size: inherit; }
@@ -1103,6 +1105,11 @@
             <strong>eBevco (WBSBCL)</strong><span class="st" id="bvb-st">Checking…</span>
             <button class="primary" type="button" id="bvb-login">Log in to eBevco</button>
             <button class="ghost" type="button" id="bvb-out" hidden>Log out</button>
+          </div>
+          <div class="row bvb-pick" id="bvb-pick" hidden>
+            <label>Pick-up date <select id="bvb-date"><option value="">Loading dates…</option></select></label>
+            <button class="ghost" type="button" id="bvb-dates-re">Refresh dates</button>
+            <span class="note" id="bvb-dnote"></span>
           </div>
           <form id="bvb-form" hidden autocomplete="on">
             <div class="row">
@@ -4472,12 +4479,32 @@
     $("bvb-st").textContent = bv.connected ? "Connected as " + bv.user : bv.saved ? "Login saved for " + bv.user : bv.msg || "Not connected";
     $("bvb-login").hidden = bv.connected; $("bvb-out").hidden = !bv.connected;
     $("bvb-login").disabled = bv.busy;
+    $("bvb-pick").hidden = !bv.connected;
   }
+  // Pick-up dates exactly as eBevco shows them for Malda Depot, Jhaljhalia To Nalagola. Holidays and full days can't be picked.
+  async function bvLoadDates() {
+    var sel = $("bvb-date"); sel.innerHTML = '<option value="">Loading dates from eBevco…</option>'; sel.disabled = true; $("bvb-dnote").textContent = "";
+    var d = await exCall({ action: "bv_dates", site: "bevco" });
+    if (d.session === false) { bv.connected = false; bv.msg = "Session ended"; bvShow(); toast(d.error); return; }
+    if (!d.ok) { sel.innerHTML = '<option value="">Couldn\'t load dates</option>'; $("bvb-dnote").textContent = d.error || ""; return; }
+    var keep = ""; try { keep = localStorage.getItem("bv_pickup") || ""; } catch (e) {}
+    var firstOpen = (d.dates.find(function (x) { return x.open; }) || {}).date || "";
+    if (!d.dates.some(function (x) { return x.open && x.date === keep; })) keep = firstOpen;
+    sel.innerHTML = d.dates.map(function (x) {
+      var tag = x.holiday ? " (holiday)" : x.open ? " · " + x.status.replace(/^AVAILABLE\s*-\s*/i, "") + " slots left" : " (" + (x.status || "not available").toLowerCase() + ")";
+      return '<option value="' + x.date + '"' + (x.open ? "" : " disabled") + (x.date === keep ? " selected" : "") + ">" + esc(x.label + tag) + "</option>";
+    }).join("");
+    sel.disabled = !firstOpen;
+    bv.pickup = keep; bv.dates = d.dates;
+    $("bvb-dnote").textContent = d.warehouse + ", " + d.route;
+  }
+  $("bvb-date").addEventListener("change", function () { bv.pickup = this.value; try { localStorage.setItem("bv_pickup", this.value); } catch (e) {} });
+  $("bvb-dates-re").addEventListener("click", bvLoadDates);
   async function bvStatus() {
     if (bv.checked) return; bv.checked = true;
     var d = await exCall({ action: "status", site: "bevco" });
     bv.connected = !!d.connected; bv.saved = !!d.saved; bv.user = d.user || ""; bv.msg = d.expired ? "Session ended" : "";
-    bvShow();
+    bvShow(); if (bv.connected) bvLoadDates();
   }
   function bvOpen(full) {
     bv.full = full || !bv.saved;
@@ -4503,7 +4530,7 @@
     var d = await exCall(body);
     bv.busy = false; $("bvb-go").disabled = false; $("bvb-go").textContent = "Log in";
     if (!d.ok) { var full = bv.full || d.saved === false; bvOpen(full); $("bvb-err").textContent = (d.error || "The login was refused.") + (d.trail ? " [" + d.trail.slice(-6).join(" › ") + "]" : ""); $("bvb-err").hidden = false; bvShow(); return; }
-    bv.connected = true; bv.user = d.user; bv.saved = !!d.saved; $("bvb-form").hidden = true; bvShow();
+    bv.connected = true; bv.user = d.user; bv.saved = !!d.saved; $("bvb-form").hidden = true; bvShow(); bvLoadDates();
     ex.saved = ex.saved || bv.saved; if (!ex.user) ex.user = d.user;
     toast("Connected to eBevco" + (d.title ? " (" + d.title + ")" : "") + ".");
   });
