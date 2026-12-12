@@ -4557,13 +4557,37 @@
       return { r: r, ml: ml, row: row, st: st, ok: ok, pick: pick, prices: prices, oos: oos, need: need };
     });
   }
+  // How well an eBevco brand fits one of our short item names ("OLD MONK XXX R 375" -> "Old Monk XXX Rum")
+  var BV_ABBR = { W: "whisky whiskey", R: "rum", V: "vodka", B: "beer", G: "gin", BR: "brandy", WN: "wine", S: "scotch", BP: "blenders pride", MM: "magic moments", RS: "royal stag", IB: "imperial blue", MC: "mcdowells mcdowell's", OM: "old monk", OC: "officers choice", AC: "absolut", JW: "johnnie walker", KF: "kingfisher", BW: "budweiser", SIG: "signature", RC: "royal challenge", AS: "all seasons", DSP: "dsp", "100P": "100 pipers" };
+  function bvWords(t) { return String(t).toLowerCase().replace(/['’.]/g, "").split(/[^a-z0-9]+/).filter(Boolean); }
+  function bvScore(name, brand) {
+    var ours = bvWords(String(name).replace(/\s*\d{2,4}\s*$/, "")), theirs = bvWords(brand), init = theirs.map(function (w) { return w[0]; }).join(""), score = 0;
+    ours.forEach(function (w, i) {
+      var up = w.toUpperCase(), ex = BV_ABBR[up] ? bvWords(BV_ABBR[up]) : null;
+      if (theirs.indexOf(w) >= 0) score += w.length > 2 ? 3 : 1.5;
+      else if (w.length >= 3 && theirs.some(function (t) { return t.indexOf(w) === 0 || w.indexOf(t) === 0 && t.length >= 3; })) score += 2;
+      else if (ex && ex.some(function (e) { return theirs.indexOf(e) >= 0; })) score += ex.length > 1 || i === 0 ? 3 : 1.5;
+      else if (w.length >= 2 && w.length <= 4 && init.indexOf(w) >= 0) score += 2;
+      else if (i === 0) score -= 2;   // the first word is the brand; a miss there is a strong no
+    });
+    return score;
+  }
   function bvoCell(x) {
     if (!x) return "";
     var r = x.r;
     if (x.pick) {
-      var c = bvo.rows.filter(function (y) { return y.ml === x.ml; }).sort(function (a, b) { return (Math.abs(a.mrp - (r.mrp || 0)) < 0.01 ? 0 : 1) - (Math.abs(b.mrp - (r.mrp || 0)) < 0.01 ? 0 : 1) || a.brand.localeCompare(b.brand) || b.stock - a.stock; });
-      var seen = {}; c = c.filter(function (y) { var k = y.brand + "|" + y.mrp; if (seen[k]) return false; seen[k] = 1; return true; });
-      return '<select data-bvpick="' + esc(r.name) + '"><option value="">Match with the eBevco item (' + x.ml + ' ML)…</option>' + c.map(function (y) { return '<option value="' + esc(y.brand + "|" + y.mrp) + '">' + esc(y.brand + " · " + inr2.format(y.mrp) + (y.stock ? "" : " · out of stock")) + "</option>"; }).join("") + "</select>" +
+      var same = function (y) { return r.mrp != null && Math.abs(y.mrp - r.mrp) < 0.01 ? 1 : 0; };
+      var seen = {}, c = bvo.rows.filter(function (y) { if (y.ml !== x.ml) return false; var k = y.brand + "|" + y.mrp; if (seen[k]) return false; seen[k] = 1; return true; })
+        .map(function (y) { return { y: y, sc: bvScore(r.name, y.brand) }; })
+        .sort(function (a, b) { return b.sc - a.sc || same(b.y) - same(a.y) || a.y.brand.localeCompare(b.y.brand); });
+      var top = c.length ? c[0].sc : 0, likely = c.filter(function (o) { return o.sc >= 3 && o.sc >= top - 4; });
+      // within the likely group the name fit leads, with your MRP as a strong tie-breaker
+      likely.sort(function (a, b) { return (b.sc + 2 * same(b.y)) - (a.sc + 2 * same(a.y)) || a.y.brand.localeCompare(b.y.brand); });
+      var rest = c.filter(function (o) { return likely.indexOf(o) < 0; }).sort(function (a, b) { return same(b.y) - same(a.y) || a.y.brand.localeCompare(b.y.brand); });
+      var opt = function (o) { var y = o.y; return '<option value="' + esc(y.brand + "|" + y.mrp) + '">' + esc(y.brand + " · " + inr2.format(y.mrp) + (same(y) ? " ✓ MRP" : "") + (y.stock ? "" : " · out of stock")) + "</option>"; };
+      return '<select data-bvpick="' + esc(r.name) + '"><option value="">Match with the eBevco item (' + x.ml + ' ML)…</option>' +
+        (likely.length ? '<optgroup label="Likely matches">' + likely.map(opt).join("") + "</optgroup>" : "") +
+        '<optgroup label="' + (likely.length ? "Other " : "All ") + x.ml + ' ML items (your MRP first)">' + rest.map(opt).join("") + "</optgroup></select>" +
         (x.st && x.st.indexOf("Match") !== 0 ? '<span class="sub warn">' + esc(x.st) + "</span>" : "");
     }
     var sub = x.row ? '<span class="sub">' + esc(x.row.brand) + " · " + inr2.format(x.row.mrp) + " · " + num.format(x.row.stock) + ' btl at depot <button class="link-btn" type="button" data-bvre="' + esc(r.name) + '">change</button></span>' : "";
