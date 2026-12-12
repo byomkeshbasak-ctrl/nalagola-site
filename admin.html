@@ -4663,7 +4663,7 @@
     if (!d.ok) { this.disabled = false; $("bvo-note").textContent = d.error || "eBevco didn't take Pay Later."; return; }
     await sb.from("bevco_indents").insert({ pickup: bv.pickup || null, draft_amount: d.draft || dr.amount || null, indent_no: d.indent_no, items: invRows().filter(function (r) { return !dr.items || dr.items.indexOf(r.name) >= 0; }).map(function (r) { return { name: r.name, units: r.units, per: r.per }; }), status: "pay_later" });
     try { localStorage.removeItem("bv_draft"); } catch (e) {}
-    $("bvo-st").textContent = "Indent sent to eBevco with Pay Later" + (d.indent_no ? " (" + d.indent_no + ")" : "") + ". Make the payment on the eBevco portal.";
+    $("bvo-st").textContent = "Indent " + (d.indent_no || "") + " saved on eBevco with Pay Later" + (d.listed === false ? " (not yet seen under Send Indent; check there)" : "") + ". Make the payment from Send Indent on eBevco.";
     $("bvo-note").textContent = (d.draft || dr.amount ? "Amount " + inr2.format(d.draft || dr.amount) + ". " : "") + (d.notes && d.notes[0] ? "eBevco said: " + d.notes[0] : "");
     bvo.rows = null; renderInvoice();
   });
