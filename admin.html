@@ -4362,7 +4362,7 @@
     ex.busy = true; exShow();
     var d = await exCall(body);
     ex.busy = false;
-    if (!d.ok) { exShow(); $(errEl).textContent = (d.error || "eAbgari refused the login.") + (d.trail ? " [" + d.trail.slice(-6).join(" › ") + "]" : ""); $(errEl).hidden = false; exSum(sumEl); if (d.saved === false) { ex.saved = false; exFull(d.error); } return false; }
+    if (!d.ok) { exShow(); $(errEl).textContent = (d.error || "eAbgari refused the login.") + (d.trail ? " [" + d.trail.slice(-8).join(" › ") + "]" : "") + (d.first ? " FIRST " + JSON.stringify(d.first) : ""); $(errEl).hidden = false; exSum(sumEl); if (d.saved === false) { ex.saved = false; exFull(d.error); } return false; }
     ex.connected = true; ex.user = d.user; ex.saved = !!d.saved; ex.msg = "";
     $("exb-ask").hidden = true; $("exb-login").hidden = true; exShow();
     return true;
