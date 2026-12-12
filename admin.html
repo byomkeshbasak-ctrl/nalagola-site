@@ -4403,11 +4403,12 @@
     return EX_TYPES.map(function (x) {
       var o = ours.t[x[1]], p = prev.find(function (y) { return y.type === x[0]; }) || {}, res = (ex.res || []).find(function (y) { return y.type === x[0]; });
       var st, cls, ready = false, calc = p.site_opening != null ? Math.round((p.site_opening + o.si - o.so) * 100) / 100 : null;
-      if (res) { st = res.status === "filed" ? "Updated on eAbgari" : res.status === "already" ? "Already on eAbgari" : res.why || res.status; cls = res.status === "filed" ? "ok" : res.status === "already" ? "done" : "bad"; }
-      else if (p.filed) { st = "Already on eAbgari: sale " + f2(p.filed.sale) + ", closing " + f2(p.filed.closing); cls = "done"; }
+      var same = p.filed && Math.abs(p.filed.sale - o.so) < 0.011 && Math.abs(p.filed.purchase - o.si) < 0.011;
+      if (res) { st = res.status === "filed" ? (res.replaced ? "Updated again on eAbgari" : "Updated on eAbgari") + (res.why ? " (" + res.why + ")" : "") : res.status === "already" ? "Already on eAbgari, same figures" : res.why || res.status; cls = res.status === "filed" ? (res.dupes > 1 ? "bad" : "ok") : res.status === "already" ? "done" : "bad"; }
+      else if (same) { st = "Already on eAbgari, same figures"; cls = "done"; }
       else if (p.site_opening == null) { st = (p.notes && p.notes[0]) || "eAbgari showed no opening balance"; cls = "bad"; }
       else if (Math.abs(calc - o.cl) > 0.011) { st = "Not sent: closing on eAbgari would be " + f2(calc) + ", not " + f2(o.cl) + " (opening there " + f2(p.site_opening) + ")"; cls = "bad"; }
-      else { st = "Sending…"; cls = "ok"; ready = true; }
+      else { st = p.filed ? "Updating (eAbgari has sale " + f2(p.filed.sale) + ", purchase " + f2(p.filed.purchase) + ")…" : "Sending…"; cls = "ok"; ready = true; }
       return { x: x, o: o, p: p, st: st, cls: cls, ready: ready };
     });
   }
@@ -4415,7 +4416,7 @@
     var rows = exRows();
     $("exb-t").innerHTML = '<thead><tr><th>Category</th><th class="num">Opening (yours)</th><th class="num">Opening (eAbgari)</th><th class="num">Purchase</th><th class="num">Sale</th><th class="num">Closing</th><th>Status</th></tr></thead><tbody>' +
       rows.map(function (r) { return "<tr><td>" + r.x[2] + '</td><td class="num">' + f2(r.o.op) + '</td><td class="num">' + f2(r.p.site_opening) + '</td><td class="num">' + f2(r.o.si) + '</td><td class="num">' + f2(r.o.so) + '</td><td class="num">' + f2(r.o.cl) + '</td><td class="ex-st ' + r.cls + '">' + esc(r.st) + "</td></tr>"; }).join("") + "</tbody>";
-    $("exb-note").textContent = "Litres (BL) from your stock report for " + fmtLong($("exb-date").value) + ". A category is sent only when eAbgari's opening + purchase − sale equals your closing, and never twice for the same day. eAbgari freezes the day's data after 11 am.";
+    $("exb-note").textContent = "Litres (BL) from your stock report for " + fmtLong($("exb-date").value) + ". A category is sent only when eAbgari's opening + purchase − sale equals your closing. If eAbgari already has different figures for the day, they're saved again with yours; matching figures are left alone. eAbgari freezes the day's data after 11 am.";
   }
   // One click: log in if needed, read eAbgari, then send every category whose closing matches
   async function exRun() {
