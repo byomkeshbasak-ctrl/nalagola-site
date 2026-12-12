@@ -351,6 +351,20 @@
   .stm-controls label { display: grid; gap: 4px; font-size: 0.76rem; color: var(--muted); }
   .stm-controls input { padding: 8px 10px; font-size: 0.88rem; }
   .stm-h { margin: 18px 0 8px; font-size: 0.95rem; }
+  /* eAbgari daily report */
+  .exb { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 4px 0 14px; }
+  .exb-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+  .exb-head strong { font-size: 0.92rem; }
+  .exb-head .st { font-size: 0.8rem; color: var(--muted); margin-right: auto; }
+  .exb-head .st.on::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--green); margin-right: 6px; vertical-align: 1px; }
+  .exb form, .exb .exb-prev { margin-top: 12px; display: grid; gap: 10px; }
+  .exb .row { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: end; }
+  .exb label { display: grid; gap: 4px; font-size: 0.76rem; color: var(--muted); }
+  .exb input { padding: 8px 10px; font-size: 0.88rem; }
+  .exb .sum { font-weight: 700; font-size: 1rem; color: var(--text, inherit); padding: 8px 0; }
+  .exb .note { font-size: 0.76rem; color: var(--muted); margin: 0; }
+  .exb .ex-st { font-size: 0.8rem; }
+  .exb .ex-st.ok { color: var(--green); } .exb .ex-st.bad { color: var(--red); } .exb .ex-st.done { color: var(--muted); }
   .stm-t th, .stm-t td { white-space: nowrap; }
   .stm-t td.num, .stm-t th.num { text-align: right; font-variant-numeric: tabular-nums; }
   .stm-t tr.grp { cursor: pointer; }
@@ -1120,6 +1134,34 @@
           <label>From date <input type="date" id="stm-from"></label>
           <label>To date <input type="date" id="stm-to"></label>
           <div class="seg stm-quick" id="stm-quick" role="group" aria-label="Quick dates"><button type="button" data-q="day" aria-pressed="false">Latest day</button><button type="button" data-q="month" aria-pressed="false">This month</button><button type="button" data-q="prev" aria-pressed="false">Last month</button></div>
+        </div>
+        <div class="exb" id="exb">
+          <div class="exb-head">
+            <strong>eAbgari daily report</strong><span class="st" id="exb-st">Checking…</span>
+            <button class="primary" type="button" id="exb-login-btn">Log in to eAbgari</button>
+            <button class="primary" type="button" id="exb-upd" hidden>Update sales</button>
+            <button class="ghost" type="button" id="exb-out" hidden>Log out</button>
+          </div>
+          <form id="exb-login" hidden autocomplete="off">
+            <div class="row">
+              <label>User ID <input id="exb-user" required></label>
+              <label>Password <input id="exb-pw" type="password" required autocomplete="current-password"></label>
+              <label>Answer the sum <span class="row" style="gap:8px;align-items:center"><span class="sum" id="exb-sum"></span><input id="exb-ans" type="number" min="0" max="18" style="width:80px" required></span></label>
+              <button class="primary" type="submit" id="exb-go">Connect</button>
+              <button class="ghost" type="button" id="exb-cancel">Cancel</button>
+            </div>
+            <p class="note">Your password is turned into the same code eAbgari's own login page makes, right here in your browser. The password as you type it isn't sent anywhere or saved.</p>
+            <p class="msg err" id="exb-lerr" hidden></p>
+          </form>
+          <div class="exb-prev" id="exb-prev" hidden>
+            <div class="row">
+              <label>Report date <input type="date" id="exb-date"></label>
+              <button class="ghost" type="button" id="exb-check">Check again</button>
+              <button class="primary" type="button" id="exb-submit" disabled>Submit to eAbgari</button>
+            </div>
+            <div class="table-wrap"><table class="stm-t" id="exb-t"></table></div>
+            <p class="note" id="exb-note"></p>
+          </div>
         </div>
         <p class="hint" id="stm-basis">Loading…</p>
         <h3 class="stm-h">By category</h3>
@@ -4168,6 +4210,7 @@
     return [y + "-" + mm + "-01", y + "-" + mm + "-" + String(last).padStart(2, "0")];
   }
   async function loadStatement() {
+    exStatus();
     if (!stm.latest) {
       var q = await Promise.all([
         sb.from("stock_reports").select("report_date").order("report_date", { ascending: false }).limit(1),
@@ -4252,6 +4295,134 @@
         return "<tr" + (i === 0 ? ' class="first"' : "") + "><td>Total : " + k[1] + '</td><td class="tp">' + (k[0] === "BEER" ? "Beer" : k[0]) + "</td>" + cells(o) + "</tr>";
       }).join("") + "</tbody>" + foot.replace("<td>Total</td>", "<td>Total</td><td></td>");
   }
+  // ---------- eAbgari: file the day's purchase and sale (in litres) for Foreign Liquor, Beer and India Made Liquor ----------
+  // MD5 as base-64, the same as eAbgari's login page (b64_md5 with "=" padding): password -> b64_md5(b64_md5(pw) + "IITJJ")
+  function md5b64(str) {
+    var b = new TextEncoder().encode(str), n = ((b.length + 8) >> 6) + 1, w = new Array(n * 16).fill(0), i;
+    for (i = 0; i < b.length; i++) w[i >> 2] |= b[i] << ((i % 4) * 8);
+    w[i >> 2] |= 0x80 << ((i % 4) * 8); w[n * 16 - 2] = b.length * 8;
+    var S = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21], K = [];
+    for (i = 0; i < 64; i++) K[i] = Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296) | 0;
+    var h = [0x67452301, 0xefcdab89 | 0, 0x98badcfe | 0, 0x10325476];
+    for (var o = 0; o < w.length; o += 16) {
+      var a = h[0], bb = h[1], c = h[2], d = h[3];
+      for (i = 0; i < 64; i++) {
+        var f, g, r = Math.floor(i / 16);
+        if (r === 0) { f = (bb & c) | (~bb & d); g = i; } else if (r === 1) { f = (d & bb) | (~d & c); g = (5 * i + 1) % 16; }
+        else if (r === 2) { f = bb ^ c ^ d; g = (3 * i + 5) % 16; } else { f = c ^ (bb | ~d); g = (7 * i) % 16; }
+        var t = d; d = c; c = bb; var x = (a + f + K[i] + w[o + g]) | 0, sh = S[r * 4 + (i % 4)];
+        bb = (bb + ((x << sh) | (x >>> (32 - sh)))) | 0; a = t;
+      }
+      h[0] = (h[0] + a) | 0; h[1] = (h[1] + bb) | 0; h[2] = (h[2] + c) | 0; h[3] = (h[3] + d) | 0;
+    }
+    var bin = ""; h.forEach(function (v) { for (var k = 0; k < 4; k++) bin += String.fromCharCode((v >>> (8 * k)) & 255); });
+    return btoa(bin);
+  }
+  var EX_TYPES = [["01", "FL", "Foreign Liquor"], ["03", "BEER", "Beer"], ["04", "IML", "India Made Liquor"]];
+  var ex = { connected: false, user: "", n: [0, 0], ours: null, prev: null, busy: false, checked: false };
+  async function exCall(body) {
+    var r = await sb.functions.invoke("excise", { body: body });
+    var d = r.data;
+    if ((!d || d.error) && r.error && r.error.context && r.error.context.json) { try { d = await r.error.context.json(); } catch (e) {} }
+    return d || { error: (r.error && r.error.message) || "No answer from the server" };
+  }
+  function exShow() {
+    $("exb-st").className = "st" + (ex.connected ? " on" : "");
+    $("exb-st").textContent = ex.connected ? "Connected as " + ex.user : ex.msg || "Not connected";
+    $("exb-login-btn").hidden = ex.connected; $("exb-upd").hidden = !ex.connected; $("exb-out").hidden = !ex.connected;
+    if (!ex.connected) $("exb-prev").hidden = true;
+  }
+  async function exStatus() {
+    if (ex.checked) return; ex.checked = true;
+    var d = await exCall({ action: "status" });
+    ex.connected = !!d.connected; ex.user = d.user || ""; ex.msg = d.expired ? "Session ended, log in again" : "";
+    try { if (!ex.user) ex.user = localStorage.getItem("exb_user") || ""; } catch (e) {}
+    exShow();
+  }
+  function exNewSum() { ex.n = [1 + Math.floor(Math.random() * 9), 1 + Math.floor(Math.random() * 9)]; $("exb-sum").textContent = ex.n[0] + " + " + ex.n[1] + " ="; $("exb-ans").value = ""; }
+  $("exb-login-btn").addEventListener("click", function () {
+    $("exb-login").hidden = false; $("exb-lerr").hidden = true; exNewSum();
+    var u = ex.user; try { u = u || localStorage.getItem("exb_user") || ""; } catch (e) {}
+    $("exb-user").value = u; (u ? $("exb-pw") : $("exb-user")).focus();
+  });
+  $("exb-cancel").addEventListener("click", function () { $("exb-login").hidden = true; $("exb-pw").value = ""; });
+  $("exb-login").addEventListener("submit", async function (e) {
+    e.preventDefault();
+    var ans = Number($("exb-ans").value);
+    if (ans !== ex.n[0] + ex.n[1]) { $("exb-lerr").textContent = "That answer to the sum isn't right. Try the new one."; $("exb-lerr").hidden = false; exNewSum(); return; }
+    var user = $("exb-user").value.trim(), pw = $("exb-pw").value;
+    var hash = md5b64(md5b64(pw) + "IITJJ"); $("exb-pw").value = ""; pw = "";
+    $("exb-go").disabled = true; $("exb-go").textContent = "Connecting…";
+    var d = await exCall({ action: "login", user: user, pwhash: hash, answer: String(ans) });
+    $("exb-go").disabled = false; $("exb-go").textContent = "Connect";
+    if (!d.ok) { $("exb-lerr").textContent = d.error || "eAbgari refused the login."; $("exb-lerr").hidden = false; exNewSum(); return; }
+    try { localStorage.setItem("exb_user", user); } catch (e2) {}
+    ex.connected = true; ex.user = d.user; ex.msg = ""; $("exb-login").hidden = true; exShow(); toast("Connected to eAbgari.");
+  });
+  $("exb-out").addEventListener("click", async function () { await exCall({ action: "logout" }); ex.connected = false; ex.msg = ""; exShow(); });
+  // The shop's own figures for one day, in litres, from the uploaded stock report
+  async function exOurs(date) {
+    var r = await sb.rpc("stock_statement", { d1: date, d2: date });
+    if (r.error) throw new Error(r.error.message);
+    var t = {}; EX_TYPES.forEach(function (x) { t[x[1]] = { op: 0, si: 0, so: 0, cl: 0 }; });
+    (r.data || []).forEach(function (row) {
+      var k = STM_TYPE[stmGroup(row)]; if (!t[k]) return; var L = (Number(row.size_ml) || 0) / 1000;
+      t[k].op += (Number(row.opening) || 0) * L; t[k].si += (Number(row.stock_in) || 0) * L; t[k].so += (Number(row.stock_out) || 0) * L; t[k].cl += (Number(row.closing) || 0) * L;
+    });
+    Object.keys(t).forEach(function (k) { ["op", "si", "so", "cl"].forEach(function (f) { t[k][f] = Math.round(t[k][f] * 100) / 100; }); });
+    return { rows: (r.data || []).length, t: t };
+  }
+  var f2 = function (v) { return v == null || isNaN(v) ? "–" : Number(v).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+  function exRows() {
+    var date = $("exb-date").value, ours = ex.ours, prev = ex.prev || [];
+    return EX_TYPES.map(function (x) {
+      var o = ours.t[x[1]], p = prev.find(function (y) { return y.type === x[0]; }) || {}, res = (ex.res || []).find(function (y) { return y.type === x[0]; });
+      var st, cls, ready = false, calc = p.site_opening != null ? Math.round((p.site_opening + o.si - o.so) * 100) / 100 : null;
+      if (res) { st = res.status === "filed" ? "Filed" : res.status === "already" ? "Already filed" : res.why || res.status; cls = res.status === "filed" ? "ok" : res.status === "already" ? "done" : "bad"; }
+      else if (p.filed) { st = "Already filed: sale " + f2(p.filed.sale) + ", closing " + f2(p.filed.closing); cls = "done"; }
+      else if (p.site_opening == null) { st = (p.notes && p.notes[0]) || "eAbgari showed no opening balance"; cls = "bad"; }
+      else if (Math.abs(calc - o.cl) > 0.011) { st = "Closing on eAbgari would be " + f2(calc) + ", not " + f2(o.cl) + ". Opening there is " + f2(p.site_opening) + "."; cls = "bad"; }
+      else { st = "Ready"; cls = "ok"; ready = true; }
+      return { x: x, o: o, p: p, st: st, cls: cls, ready: ready };
+    });
+  }
+  function exRender() {
+    var rows = exRows(), n = rows.filter(function (r) { return r.ready; }).length;
+    $("exb-t").innerHTML = '<thead><tr><th>Category</th><th class="num">Opening (yours)</th><th class="num">Opening (eAbgari)</th><th class="num">Purchase</th><th class="num">Sale</th><th class="num">Closing</th><th>Status</th></tr></thead><tbody>' +
+      rows.map(function (r) { return "<tr><td>" + r.x[2] + '</td><td class="num">' + f2(r.o.op) + '</td><td class="num">' + f2(r.p.site_opening) + '</td><td class="num">' + f2(r.o.si) + '</td><td class="num">' + f2(r.o.so) + '</td><td class="num">' + f2(r.o.cl) + '</td><td class="ex-st ' + r.cls + '">' + esc(r.st) + "</td></tr>"; }).join("") + "</tbody>";
+    $("exb-submit").disabled = !n || ex.busy;
+    $("exb-submit").textContent = n ? "Submit " + n + " to eAbgari" : "Nothing to submit";
+    $("exb-note").textContent = "Figures in litres (BL) from your stock report for " + fmtLong($("exb-date").value) + ". A category is sent only when eAbgari's opening plus purchase minus sale equals your closing. eAbgari freezes the day's data after 11 am.";
+  }
+  async function exPreview() {
+    var date = $("exb-date").value; if (!date) return;
+    ex.res = null; ex.busy = true; $("exb-submit").disabled = true; $("exb-t").innerHTML = '<tr><td class="empty">Reading your stock report and eAbgari…</td></tr>';
+    try {
+      ex.ours = await exOurs(date);
+      if (!ex.ours.rows) { $("exb-t").innerHTML = '<tr><td class="empty">No stock report uploaded for ' + fmtLong(date) + ".</td></tr>"; ex.busy = false; return; }
+      var d = await exCall({ action: "preview", date: date });
+      if (d.session === false) { ex.connected = false; ex.msg = "Session ended, log in again"; exShow(); toast(d.error); ex.busy = false; return; }
+      if (!d.ok) throw new Error(d.error || "eAbgari didn't answer");
+      ex.prev = d.rows; ex.busy = false; exRender();
+    } catch (e) { ex.busy = false; $("exb-t").innerHTML = '<tr><td class="empty">' + esc(String(e.message || e)) + "</td></tr>"; }
+  }
+  $("exb-upd").addEventListener("click", function () {
+    $("exb-prev").hidden = false; if (!$("exb-date").value) $("exb-date").value = stm.latest || todayISO(); exPreview();
+  });
+  $("exb-check").addEventListener("click", exPreview);
+  $("exb-date").addEventListener("change", exPreview);
+  $("exb-submit").addEventListener("click", async function () {
+    var rows = exRows().filter(function (r) { return r.ready; }); if (!rows.length) return;
+    ex.busy = true; this.disabled = true; this.textContent = "Submitting…";
+    var d = await exCall({ action: "submit", date: $("exb-date").value, rows: rows.map(function (r) { return { type: r.x[0], purchase: r.o.si, sale: r.o.so, closing: r.o.cl }; }) });
+    ex.busy = false;
+    if (d.session === false) { ex.connected = false; ex.msg = "Session ended, log in again"; exShow(); }
+    if (!d.ok && !(d.rows && d.rows.length)) { toast(d.error || "eAbgari didn't take it."); exRender(); return; }
+    ex.res = d.rows || []; exRender();
+    var ok = ex.res.filter(function (r) { return r.status === "filed"; }).length;
+    toast(ok ? ok + " filed on eAbgari for " + fmtLong($("exb-date").value) + "." : "Nothing was filed. See the status column.");
+  });
+
   $("stm-from").addEventListener("change", stmFetch);
   $("stm-to").addEventListener("change", stmFetch);
   $("stm-quick").addEventListener("click", function (e) {
