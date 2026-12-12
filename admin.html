@@ -364,6 +364,10 @@
   .exb .sum { font-weight: 700; font-size: 1rem; color: var(--text, inherit); padding: 8px 0; }
   .exb .note { font-size: 0.76rem; color: var(--muted); margin: 0; }
   .exb .ex-st { font-size: 0.8rem; }
+  .exb-head .exb-dt { display: flex; align-items: center; gap: 6px; }
+  .exb-rem { display: flex !important; align-items: center; gap: 8px; font-size: 0.8rem !important; }
+  .exb-rem input { width: auto; }
+  .exb .linkish { background: none; border: 0; padding: 0; color: var(--gold, #d9b26f); text-decoration: underline; cursor: pointer; font-size: inherit; }
   .exb .ex-st.ok { color: var(--green); } .exb .ex-st.bad { color: var(--red); } .exb .ex-st.done { color: var(--muted); }
   .stm-t th, .stm-t td { white-space: nowrap; }
   .stm-t td.num, .stm-t th.num { text-align: right; font-variant-numeric: tabular-nums; }
@@ -1138,27 +1142,31 @@
         <div class="exb" id="exb">
           <div class="exb-head">
             <strong>eAbgari daily report</strong><span class="st" id="exb-st">Checking…</span>
-            <button class="primary" type="button" id="exb-login-btn">Log in to eAbgari</button>
-            <button class="primary" type="button" id="exb-upd" hidden>Update sales</button>
-            <button class="ghost" type="button" id="exb-out" hidden>Log out</button>
+            <label class="exb-dt">Report date <input type="date" id="exb-date"></label>
+            <button class="primary" type="button" id="exb-upd">Update eAbgari</button>
+            <button class="ghost" type="button" id="exb-acct">Change login</button>
           </div>
-          <form id="exb-login" hidden autocomplete="off">
+          <form id="exb-ask" hidden autocomplete="off">
             <div class="row">
-              <label>User ID <input id="exb-user" required></label>
-              <label>Password <input id="exb-pw" type="password" required autocomplete="current-password"></label>
+              <label>eAbgari asks a sum at every login <span class="row" style="gap:8px;align-items:center"><span class="sum" id="exb-sum2"></span><input id="exb-ans2" type="number" min="0" max="18" style="width:80px" required></span></label>
+              <button class="primary" type="submit" id="exb-go2">Log in and update</button>
+              <button class="ghost" type="button" id="exb-cancel2">Cancel</button>
+            </div>
+            <p class="msg err" id="exb-aerr" hidden></p>
+          </form>
+          <form id="exb-login" hidden autocomplete="on">
+            <div class="row">
+              <label>User ID <input id="exb-user" name="username" autocomplete="username" required></label>
+              <label>Password <input id="exb-pw" name="password" type="password" required autocomplete="current-password"></label>
               <label>Answer the sum <span class="row" style="gap:8px;align-items:center"><span class="sum" id="exb-sum"></span><input id="exb-ans" type="number" min="0" max="18" style="width:80px" required></span></label>
-              <button class="primary" type="submit" id="exb-go">Connect</button>
+              <button class="primary" type="submit" id="exb-go">Log in and update</button>
               <button class="ghost" type="button" id="exb-cancel">Cancel</button>
             </div>
-            <p class="note">Your password is turned into the same code eAbgari's own login page makes, right here in your browser. The password as you type it isn't sent anywhere or saved.</p>
+            <label class="exb-rem"><input type="checkbox" id="exb-rem" checked> Remember the user ID and password, so next time only the sum is asked</label>
+            <p class="note">The password is turned into the same code eAbgari's own login page makes, here in your browser; only that code is sent, and saved if you tick Remember. <button class="linkish" type="button" id="exb-forget" hidden>Forget the saved login</button></p>
             <p class="msg err" id="exb-lerr" hidden></p>
           </form>
           <div class="exb-prev" id="exb-prev" hidden>
-            <div class="row">
-              <label>Report date <input type="date" id="exb-date"></label>
-              <button class="ghost" type="button" id="exb-check">Check again</button>
-              <button class="primary" type="button" id="exb-submit" disabled>Submit to eAbgari</button>
-            </div>
             <div class="table-wrap"><table class="stm-t" id="exb-t"></table></div>
             <p class="note" id="exb-note"></p>
           </div>
@@ -4319,7 +4327,7 @@
     return btoa(bin);
   }
   var EX_TYPES = [["01", "FL", "Foreign Liquor"], ["03", "BEER", "Beer"], ["04", "IML", "India Made Liquor"]];
-  var ex = { connected: false, user: "", n: [0, 0], ours: null, prev: null, busy: false, checked: false };
+  var ex = { connected: false, saved: false, user: "", n: [0, 0], ours: null, prev: null, res: null, busy: false, checked: false };
   async function exCall(body) {
     var r = await sb.functions.invoke("excise", { body: body });
     var d = r.data;
@@ -4328,38 +4336,55 @@
   }
   function exShow() {
     $("exb-st").className = "st" + (ex.connected ? " on" : "");
-    $("exb-st").textContent = ex.connected ? "Connected as " + ex.user : ex.msg || "Not connected";
-    $("exb-login-btn").hidden = ex.connected; $("exb-upd").hidden = !ex.connected; $("exb-out").hidden = !ex.connected;
-    if (!ex.connected) $("exb-prev").hidden = true;
+    $("exb-st").textContent = ex.connected ? "Connected as " + ex.user : ex.saved ? "Login saved for " + ex.user : ex.msg || "Not connected";
+    $("exb-upd").disabled = ex.busy;
+    $("exb-upd").textContent = ex.busy ? "Updating…" : "Update eAbgari";
+    $("exb-forget").hidden = !ex.saved;
   }
   async function exStatus() {
     if (ex.checked) return; ex.checked = true;
+    if (!$("exb-date").value) $("exb-date").value = stm.latest || todayISO();
     var d = await exCall({ action: "status" });
-    ex.connected = !!d.connected; ex.user = d.user || ""; ex.msg = d.expired ? "Session ended, log in again" : "";
-    try { if (!ex.user) ex.user = localStorage.getItem("exb_user") || ""; } catch (e) {}
+    ex.connected = !!d.connected; ex.saved = !!d.saved; ex.user = d.user || ""; ex.msg = d.expired ? "Session ended" : "";
     exShow();
   }
-  function exNewSum() { ex.n = [1 + Math.floor(Math.random() * 9), 1 + Math.floor(Math.random() * 9)]; $("exb-sum").textContent = ex.n[0] + " + " + ex.n[1] + " ="; $("exb-ans").value = ""; }
-  $("exb-login-btn").addEventListener("click", function () {
-    $("exb-login").hidden = false; $("exb-lerr").hidden = true; exNewSum();
-    var u = ex.user; try { u = u || localStorage.getItem("exb_user") || ""; } catch (e) {}
-    $("exb-user").value = u; (u ? $("exb-pw") : $("exb-user")).focus();
+  function exSum(id) { ex.n = [1 + Math.floor(Math.random() * 9), 1 + Math.floor(Math.random() * 9)]; $(id).textContent = ex.n[0] + " + " + ex.n[1] + " ="; }
+  function exAsk() {   // saved login: only the sum
+    $("exb-login").hidden = true; $("exb-ask").hidden = false; $("exb-aerr").hidden = true;
+    exSum("exb-sum2"); $("exb-ans2").value = ""; $("exb-ans2").focus();
+  }
+  function exFull(msg) {
+    $("exb-ask").hidden = true; $("exb-login").hidden = false; $("exb-lerr").hidden = !msg; $("exb-lerr").textContent = msg || "";
+    exSum("exb-sum"); $("exb-ans").value = ""; $("exb-user").value = $("exb-user").value || ex.user || "";
+    ($("exb-user").value ? $("exb-pw") : $("exb-user")).focus();
+  }
+  async function exLogin(body, errEl, sumEl) {
+    ex.busy = true; exShow();
+    var d = await exCall(body);
+    ex.busy = false;
+    if (!d.ok) { exShow(); $(errEl).textContent = d.error || "eAbgari refused the login."; $(errEl).hidden = false; exSum(sumEl); if (d.saved === false) { ex.saved = false; exFull(d.error); } return false; }
+    ex.connected = true; ex.user = d.user; ex.saved = !!d.saved; ex.msg = "";
+    $("exb-ask").hidden = true; $("exb-login").hidden = true; exShow();
+    return true;
+  }
+  $("exb-ask").addEventListener("submit", async function (e) {
+    e.preventDefault();
+    var ans = Number($("exb-ans2").value);
+    if (ans !== ex.n[0] + ex.n[1]) { $("exb-aerr").textContent = "That answer isn't right. Try the new sum."; $("exb-aerr").hidden = false; exSum("exb-sum2"); $("exb-ans2").value = ""; return; }
+    if (await exLogin({ action: "login", use_saved: true, answer: String(ans) }, "exb-aerr", "exb-sum2")) exRun();
   });
-  $("exb-cancel").addEventListener("click", function () { $("exb-login").hidden = true; $("exb-pw").value = ""; });
   $("exb-login").addEventListener("submit", async function (e) {
     e.preventDefault();
     var ans = Number($("exb-ans").value);
-    if (ans !== ex.n[0] + ex.n[1]) { $("exb-lerr").textContent = "That answer to the sum isn't right. Try the new one."; $("exb-lerr").hidden = false; exNewSum(); return; }
-    var user = $("exb-user").value.trim(), pw = $("exb-pw").value;
-    var hash = md5b64(md5b64(pw) + "IITJJ"); $("exb-pw").value = ""; pw = "";
-    $("exb-go").disabled = true; $("exb-go").textContent = "Connecting…";
-    var d = await exCall({ action: "login", user: user, pwhash: hash, answer: String(ans) });
-    $("exb-go").disabled = false; $("exb-go").textContent = "Connect";
-    if (!d.ok) { $("exb-lerr").textContent = d.error || "eAbgari refused the login."; $("exb-lerr").hidden = false; exNewSum(); return; }
-    try { localStorage.setItem("exb_user", user); } catch (e2) {}
-    ex.connected = true; ex.user = d.user; ex.msg = ""; $("exb-login").hidden = true; exShow(); toast("Connected to eAbgari.");
+    if (ans !== ex.n[0] + ex.n[1]) { $("exb-lerr").textContent = "That answer isn't right. Try the new sum."; $("exb-lerr").hidden = false; exSum("exb-sum"); $("exb-ans").value = ""; return; }
+    var user = $("exb-user").value.trim(), hash = md5b64(md5b64($("exb-pw").value) + "IITJJ");
+    $("exb-pw").value = "";
+    if (await exLogin({ action: "login", user: user, pwhash: hash, answer: String(ans), remember: $("exb-rem").checked }, "exb-lerr", "exb-sum")) exRun();
   });
-  $("exb-out").addEventListener("click", async function () { await exCall({ action: "logout" }); ex.connected = false; ex.msg = ""; exShow(); });
+  $("exb-cancel").addEventListener("click", function () { $("exb-login").hidden = true; $("exb-pw").value = ""; });
+  $("exb-cancel2").addEventListener("click", function () { $("exb-ask").hidden = true; });
+  $("exb-acct").addEventListener("click", function () { exFull(""); });
+  $("exb-forget").addEventListener("click", async function () { await exCall({ action: "forget" }); ex.saved = false; ex.connected = false; exShow(); toast("Saved eAbgari login removed."); });
   // The shop's own figures for one day, in litres, from the uploaded stock report
   async function exOurs(date) {
     var r = await sb.rpc("stock_statement", { d1: date, d2: date });
@@ -4374,54 +4399,50 @@
   }
   var f2 = function (v) { return v == null || isNaN(v) ? "–" : Number(v).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
   function exRows() {
-    var date = $("exb-date").value, ours = ex.ours, prev = ex.prev || [];
+    var ours = ex.ours, prev = ex.prev || [];
     return EX_TYPES.map(function (x) {
       var o = ours.t[x[1]], p = prev.find(function (y) { return y.type === x[0]; }) || {}, res = (ex.res || []).find(function (y) { return y.type === x[0]; });
       var st, cls, ready = false, calc = p.site_opening != null ? Math.round((p.site_opening + o.si - o.so) * 100) / 100 : null;
-      if (res) { st = res.status === "filed" ? "Filed" : res.status === "already" ? "Already filed" : res.why || res.status; cls = res.status === "filed" ? "ok" : res.status === "already" ? "done" : "bad"; }
-      else if (p.filed) { st = "Already filed: sale " + f2(p.filed.sale) + ", closing " + f2(p.filed.closing); cls = "done"; }
+      if (res) { st = res.status === "filed" ? "Updated on eAbgari" : res.status === "already" ? "Already on eAbgari" : res.why || res.status; cls = res.status === "filed" ? "ok" : res.status === "already" ? "done" : "bad"; }
+      else if (p.filed) { st = "Already on eAbgari: sale " + f2(p.filed.sale) + ", closing " + f2(p.filed.closing); cls = "done"; }
       else if (p.site_opening == null) { st = (p.notes && p.notes[0]) || "eAbgari showed no opening balance"; cls = "bad"; }
-      else if (Math.abs(calc - o.cl) > 0.011) { st = "Closing on eAbgari would be " + f2(calc) + ", not " + f2(o.cl) + ". Opening there is " + f2(p.site_opening) + "."; cls = "bad"; }
-      else { st = "Ready"; cls = "ok"; ready = true; }
+      else if (Math.abs(calc - o.cl) > 0.011) { st = "Not sent: closing on eAbgari would be " + f2(calc) + ", not " + f2(o.cl) + " (opening there " + f2(p.site_opening) + ")"; cls = "bad"; }
+      else { st = "Sending…"; cls = "ok"; ready = true; }
       return { x: x, o: o, p: p, st: st, cls: cls, ready: ready };
     });
   }
   function exRender() {
-    var rows = exRows(), n = rows.filter(function (r) { return r.ready; }).length;
+    var rows = exRows();
     $("exb-t").innerHTML = '<thead><tr><th>Category</th><th class="num">Opening (yours)</th><th class="num">Opening (eAbgari)</th><th class="num">Purchase</th><th class="num">Sale</th><th class="num">Closing</th><th>Status</th></tr></thead><tbody>' +
       rows.map(function (r) { return "<tr><td>" + r.x[2] + '</td><td class="num">' + f2(r.o.op) + '</td><td class="num">' + f2(r.p.site_opening) + '</td><td class="num">' + f2(r.o.si) + '</td><td class="num">' + f2(r.o.so) + '</td><td class="num">' + f2(r.o.cl) + '</td><td class="ex-st ' + r.cls + '">' + esc(r.st) + "</td></tr>"; }).join("") + "</tbody>";
-    $("exb-submit").disabled = !n || ex.busy;
-    $("exb-submit").textContent = n ? "Submit " + n + " to eAbgari" : "Nothing to submit";
-    $("exb-note").textContent = "Figures in litres (BL) from your stock report for " + fmtLong($("exb-date").value) + ". A category is sent only when eAbgari's opening plus purchase minus sale equals your closing. eAbgari freezes the day's data after 11 am.";
+    $("exb-note").textContent = "Litres (BL) from your stock report for " + fmtLong($("exb-date").value) + ". A category is sent only when eAbgari's opening + purchase − sale equals your closing, and never twice for the same day. eAbgari freezes the day's data after 11 am.";
   }
-  async function exPreview() {
-    var date = $("exb-date").value; if (!date) return;
-    ex.res = null; ex.busy = true; $("exb-submit").disabled = true; $("exb-t").innerHTML = '<tr><td class="empty">Reading your stock report and eAbgari…</td></tr>';
+  // One click: log in if needed, read eAbgari, then send every category whose closing matches
+  async function exRun() {
+    var date = $("exb-date").value || stm.latest || todayISO(); $("exb-date").value = date;
+    if (!ex.connected) { if (ex.saved) exAsk(); else exFull(""); return; }
+    ex.busy = true; ex.res = null; exShow(); $("exb-prev").hidden = false;
+    $("exb-t").innerHTML = '<tr><td class="empty">Reading your stock report and eAbgari…</td></tr>';
     try {
       ex.ours = await exOurs(date);
-      if (!ex.ours.rows) { $("exb-t").innerHTML = '<tr><td class="empty">No stock report uploaded for ' + fmtLong(date) + ".</td></tr>"; ex.busy = false; return; }
+      if (!ex.ours.rows) throw new Error("No stock report uploaded for " + fmtLong(date) + ".");
       var d = await exCall({ action: "preview", date: date });
-      if (d.session === false) { ex.connected = false; ex.msg = "Session ended, log in again"; exShow(); toast(d.error); ex.busy = false; return; }
+      if (d.session === false) { ex.connected = false; ex.busy = false; exShow(); exRun(); return; }
       if (!d.ok) throw new Error(d.error || "eAbgari didn't answer");
-      ex.prev = d.rows; ex.busy = false; exRender();
-    } catch (e) { ex.busy = false; $("exb-t").innerHTML = '<tr><td class="empty">' + esc(String(e.message || e)) + "</td></tr>"; }
+      ex.prev = d.rows; exRender();
+      var send = exRows().filter(function (r) { return r.ready; });
+      if (send.length) {
+        var s2 = await exCall({ action: "submit", date: date, rows: send.map(function (r) { return { type: r.x[0], purchase: r.o.si, sale: r.o.so, closing: r.o.cl }; }) });
+        if (s2.session === false) { ex.connected = false; }
+        if (!s2.ok && !(s2.rows && s2.rows.length)) throw new Error(s2.error || "eAbgari didn't take it.");
+        ex.res = s2.rows || [];
+      } else ex.res = [];
+      ex.busy = false; exShow(); exRender();
+      var ok = (ex.res || []).filter(function (r) { return r.status === "filed"; }).length, bad = exRows().filter(function (r) { return r.cls === "bad"; }).length;
+      toast(ok ? ok + " updated on eAbgari for " + fmtLong(date) + (bad ? ", " + bad + " need a look." : ".") : bad ? "Nothing sent. See the status column." : "eAbgari is already up to date for " + fmtLong(date) + ".");
+    } catch (e) { ex.busy = false; exShow(); $("exb-t").innerHTML = '<tr><td class="empty">' + esc(String(e.message || e)) + "</td></tr>"; }
   }
-  $("exb-upd").addEventListener("click", function () {
-    $("exb-prev").hidden = false; if (!$("exb-date").value) $("exb-date").value = stm.latest || todayISO(); exPreview();
-  });
-  $("exb-check").addEventListener("click", exPreview);
-  $("exb-date").addEventListener("change", exPreview);
-  $("exb-submit").addEventListener("click", async function () {
-    var rows = exRows().filter(function (r) { return r.ready; }); if (!rows.length) return;
-    ex.busy = true; this.disabled = true; this.textContent = "Submitting…";
-    var d = await exCall({ action: "submit", date: $("exb-date").value, rows: rows.map(function (r) { return { type: r.x[0], purchase: r.o.si, sale: r.o.so, closing: r.o.cl }; }) });
-    ex.busy = false;
-    if (d.session === false) { ex.connected = false; ex.msg = "Session ended, log in again"; exShow(); }
-    if (!d.ok && !(d.rows && d.rows.length)) { toast(d.error || "eAbgari didn't take it."); exRender(); return; }
-    ex.res = d.rows || []; exRender();
-    var ok = ex.res.filter(function (r) { return r.status === "filed"; }).length;
-    toast(ok ? ok + " filed on eAbgari for " + fmtLong($("exb-date").value) + "." : "Nothing was filed. See the status column.");
-  });
+  $("exb-upd").addEventListener("click", function () { if (!ex.busy) exRun(); });
 
   $("stm-from").addEventListener("change", stmFetch);
   $("stm-to").addEventListener("change", stmFetch);
