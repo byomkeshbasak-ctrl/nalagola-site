@@ -366,6 +366,9 @@
   .exb .ex-st { font-size: 0.8rem; }
   .exb-head .exb-dt { display: flex; align-items: center; gap: 6px; }
   .bvb-pick { margin-top: 10px; }
+  #bvo-t select { max-width: 380px; font-size: 0.8rem; padding: 4px 6px; }
+  #bvo-t .send-any { display: flex; gap: 6px; align-items: center; font-size: 0.78rem; white-space: nowrap; }
+  .inv-draft { font-weight: 600; color: var(--gold, #d9b26f); margin-left: 8px; }
   .bvb-pick select { min-width: 260px; }
   .exb-rem { display: flex !important; align-items: center; gap: 8px; font-size: 0.8rem !important; }
   .exb-rem input { width: auto; }
@@ -1149,6 +1152,16 @@
           <button class="ghost" type="button" id="inv-clear">Clear invoice</button>
         </div>
         <div class="table-wrap" role="region" aria-label="Final invoice" tabindex="0"><table id="inv-table" aria-label="Final invoice"></table></div>
+        <div class="exb" id="bvo" style="margin-top:14px">
+          <div class="exb-head">
+            <strong>Send to eBevco</strong><span class="st" id="bvo-st">Log in to eBevco above, then check the invoice against its stock.</span>
+            <button class="ghost" type="button" id="bvo-check">Check with eBevco</button>
+            <button class="primary" type="button" id="bvo-bucket" disabled>Book and add to bucket</button>
+            <button class="primary" type="button" id="bvo-place" hidden>Place indent (Pay Later)</button>
+          </div>
+          <div class="table-wrap" id="bvo-wrap" hidden><table class="stm-t" id="bvo-t"></table></div>
+          <p class="note" id="bvo-note"></p>
+        </div>
       </div>
     </section>
 
@@ -4060,6 +4073,7 @@
       .sort(function (a, b) { return catRank(a.cat) - catRank(b.cat) || a.cat.localeCompare(b.cat) || a.name.localeCompare(b.name); });
   }
   function renderInvoice() {
+    if (typeof bvo !== "undefined" && bvo && bvo.rows) setTimeout(bvoRender, 0);
     var rows = invRows(), tbl = $("inv-table");
     if (!rows.length) { $("inv-n").textContent = ""; tbl.innerHTML = '<tbody><tr><td class="empty">Nothing on the invoice yet. Set the cases or bottles in the indent above and press Add.</td></tr></tbody>'; return; }
     var t = rows.reduce(function (a, r) { a.b += r.bottles; a.v += r.value || 0; if (r.per) a.ob += r.units; else a.c += r.units; return a; }, { b: 0, v: 0, c: 0, ob: 0 });
@@ -4498,7 +4512,109 @@
     bv.pickup = keep; bv.dates = d.dates;
     $("bvb-dnote").textContent = d.warehouse + ", " + d.route;
   }
-  $("bvb-date").addEventListener("change", function () { bv.pickup = this.value; try { localStorage.setItem("bv_pickup", this.value); } catch (e) {} });
+  // ---------- Final invoice -> eBevco: match items, check price and stock, book, add to bucket, Pay Later ----------
+  var bvo = { rows: null, map: {}, send: {}, step: "check" };
+  var bvKey = function (r) { return r.brand + "|" + r.ml; };
+  function bvSizeOf(name) { var r = (state.ind.rows || []).find(function (x) { return x.name === name; }); return r && r.size ? r.size : (String(name).match(/(\d{2,4})\s*$/) || [])[1] * 1 || 0; }
+  function bvBest(brand, ml, mrp) {
+    var c = (bvo.rows || []).filter(function (x) { return x.brand === brand && x.ml === ml && (mrp == null || Math.abs(x.mrp - mrp) < 0.01); });
+    return c.sort(function (a, b) { return b.stock - a.stock; })[0] || null;
+  }
+  // One line per invoice item: the eBevco row it goes to, and whether it can be sent
+  function bvoLines() {
+    return invRows().map(function (r) {
+      var ml = bvSizeOf(r.name), m = bvo.map[r.name], need = r.per ? r.units : r.units * r.n, row = null, st = "", ok = false, pick = false, prices = null;
+      if (!bvo.rows) return { r: r, ml: ml };
+      if (m) {
+        row = bvBest(m.brand, m.ml, m.mrp);
+        if (!row) {
+          var other = bvBest(m.brand, m.ml, null);
+          if (!other) st = "Out of stock at depot";
+          else { row = other; st = "eBevco's price changed: " + inr2.format(other.mrp) + " (was " + inr2.format(m.mrp) + "). Pick again to confirm."; pick = true; }
+        }
+      } else pick = true;
+      if (row && !st) {
+        if (r.mrp != null && Math.abs(row.mrp - r.mrp) > 0.01 && !bvo.send[r.name]) { st = "Price differs: eBevco " + inr2.format(row.mrp) + ", yours " + inr2.format(r.mrp); prices = true; }
+        else if (r.per && row.bot_locked) st = "eBevco takes this item in cases only";
+        else if (need > row.stock) st = "Only " + row.stock + " bottles at the depot";
+        else { st = "Ready"; ok = true; }
+      }
+      if (pick && !st) st = "Match this item once";
+      return { r: r, ml: ml, row: row, st: st, ok: ok, pick: pick, prices: prices, need: need };
+    });
+  }
+  function bvoRender() {
+    var L = bvoLines(), ready = L.filter(function (x) { return x.ok; }).length;
+    $("bvo-wrap").hidden = !bvo.rows;
+    if (!bvo.rows) return;
+    $("bvo-t").innerHTML = '<thead><tr><th>Item</th><th class="num">Order</th><th>eBevco item</th><th class="num">MRP (yours / eBevco)</th><th class="num">Depot stock</th><th>Status</th></tr></thead><tbody>' + L.map(function (x) {
+      var r = x.r, unit = r.per ? (r.units === 1 ? "bottle" : "bottles") : (r.units === 1 ? "case" : "cases"), cell;
+      if (x.pick) {
+        var c = bvo.rows.filter(function (y) { return y.ml === x.ml; }).sort(function (a, b) { return (Math.abs(a.mrp - (r.mrp || 0)) < 0.01 ? 0 : 1) - (Math.abs(b.mrp - (r.mrp || 0)) < 0.01 ? 0 : 1) || a.brand.localeCompare(b.brand) || b.stock - a.stock; });
+        var seen = {}; c = c.filter(function (y) { var k = y.brand + "|" + y.mrp; if (seen[k]) return false; seen[k] = 1; return true; });
+        cell = '<select data-bvpick="' + esc(r.name) + '"><option value="">Pick the eBevco item (' + x.ml + ' ML)…</option>' + c.map(function (y) { return '<option value="' + esc(y.brand + "|" + y.mrp) + '">' + esc(y.brand + " · " + inr2.format(y.mrp)) + "</option>"; }).join("") + "</select>";
+      } else cell = x.row ? esc(x.row.brand) + ' <span class="ind-unit">' + x.row.ml + " ML</span>" : "–";
+      var stat = esc(x.st) + (x.prices ? ' <label class="send-any"><input type="checkbox" data-bvsend="' + esc(r.name) + '"> send at eBevco price</label>' : "");
+      return "<tr><td>" + esc(r.name) + '</td><td class="num">' + num.format(r.units) + ' <span class="ind-unit">' + unit + '</span></td><td>' + cell + '</td><td class="num">' + (r.mrp == null ? "–" : inr2.format(r.mrp)) + " / " + (x.row ? inr2.format(x.row.mrp) : "–") +
+        '</td><td class="num">' + (x.row ? num.format(x.row.stock) + " btl" : "–") + '</td><td class="ex-st ' + (x.ok ? "ok" : x.st === "Out of stock at depot" ? "done" : "bad") + '">' + stat + "</td></tr>";
+    }).join("") + "</tbody>";
+    var d = (bv.dates || []).find(function (y) { return y.date === bv.pickup; });
+    $("bvo-bucket").disabled = !ready || !d || bvo.busy;
+    $("bvo-bucket").textContent = d ? "Book " + d.label.replace(/ \d{4}$/, "") + " and add " + ready + " to bucket" : "Pick a pick-up date above";
+    $("bvo-st").textContent = ready + " of " + L.length + " items ready" + (L.length - ready ? ", the rest are held back (see Status)" : "");
+  }
+  async function bvoCheck() {
+    if (!bv.connected) { toast("Log in to eBevco first (top of the Indent tab)."); return; }
+    $("bvo-check").disabled = true; $("bvo-st").textContent = "Reading eBevco's stock list…";
+    var m = await sb.from("bevco_map").select("*"); bvo.map = {}; (m.data || []).forEach(function (x) { bvo.map[x.item_name] = { brand: x.brand, ml: Number(x.ml), mrp: Number(x.mrp) }; });
+    var d = await exCall({ action: "bv_stock", site: "bevco" });
+    $("bvo-check").disabled = false;
+    if (d.session === false) { bv.connected = false; bvShow(); $("bvo-st").textContent = d.error; return; }
+    if (!d.ok) { $("bvo-st").textContent = d.error || "eBevco didn't list the stock."; return; }
+    bvo.rows = d.rows; bvo.send = {}; bvo.step = "check"; $("bvo-place").hidden = true; bvoRender();
+  }
+  $("bvo-check").addEventListener("click", bvoCheck);
+  $("bvo-t").addEventListener("change", async function (e) {
+    var p = e.target.closest("[data-bvpick]"), sd = e.target.closest("[data-bvsend]");
+    if (sd) { bvo.send[sd.dataset.bvsend] = sd.checked; bvoRender(); return; }
+    if (!p || !p.value) return;
+    var name = p.dataset.bvpick, i = p.value.lastIndexOf("|"), brand = p.value.slice(0, i), mrp = Number(p.value.slice(i + 1)), ml = bvSizeOf(name);
+    var r = await sb.from("bevco_map").upsert({ item_name: name, brand: brand, ml: ml, mrp: mrp, updated_at: new Date().toISOString() }, { onConflict: "item_name" });
+    if (r.error) { toast("Couldn't save the match: " + r.error.message); return; }
+    bvo.map[name] = { brand: brand, ml: ml, mrp: mrp }; bvoRender();
+  });
+  $("bvo-bucket").addEventListener("click", async function () {
+    var L = bvoLines().filter(function (x) { return x.ok; }); if (!L.length || !bv.pickup) return;
+    bvo.busy = true; this.disabled = true; this.textContent = "Booking and adding…";
+    var d = await exCall({ action: "bv_bucket", site: "bevco", date: bv.pickup, items: L.map(function (x) { return { name: x.r.name, brand: x.row.brand, ml: x.row.ml, mrp: x.row.mrp, cases: x.r.per ? 0 : x.r.units, bottles: x.r.per ? x.r.units : 0 }; }) });
+    bvo.busy = false;
+    if (d.session === false) { bv.connected = false; bvShow(); }
+    var held = (d.items || []).filter(function (x) { return x.status !== "added"; });
+    if (!d.ok) { $("bvo-note").textContent = (d.error || "eBevco didn't take the items.") + (held.length ? " " + held.map(function (x) { return x.name + ": " + x.why; }).join("; ") : ""); bvoRender(); return; }
+    var amt = d.draft;
+    try { localStorage.setItem("bv_draft", JSON.stringify({ amount: amt, at: new Date().toISOString(), pickup: d.booked })); } catch (e2) {}
+    showDraft();
+    $("bvo-note").textContent = "Booked " + d.booked + ". Added " + (d.items || []).filter(function (x) { return x.status === "added"; }).length + " items to the eBevco bucket" + (held.length ? "; not added: " + held.map(function (x) { return x.name + " (" + x.why + ")"; }).join(", ") : "") + ". Check the amount, then place the indent.";
+    $("bvo-place").hidden = false; $("bvo-bucket").hidden = true; $("bvo-check").disabled = true;
+  });
+  $("bvo-place").addEventListener("click", async function () {
+    this.disabled = true; this.textContent = "Placing…";
+    var d = await exCall({ action: "bv_paylater", site: "bevco" });
+    this.disabled = false; this.textContent = "Place indent (Pay Later)";
+    if (!d.ok) { $("bvo-note").textContent = d.error || "eBevco didn't take Pay Later."; return; }
+    var dr = {}; try { dr = JSON.parse(localStorage.getItem("bv_draft") || "{}"); } catch (e) {}
+    await sb.from("bevco_indents").insert({ pickup: bv.pickup || null, draft_amount: d.draft || dr.amount || null, indent_no: d.indent_no, items: invRows().map(function (r) { return { name: r.name, units: r.units, per: r.per }; }), status: "pay_later" });
+    $("bvo-note").textContent = "Indent placed on eBevco with Pay Later" + (d.indent_no ? " (" + d.indent_no + ")" : "") + (d.draft ? ", amount " + inr2.format(d.draft) : "") + ". Make the payment on eBevco." + (d.notes && d.notes[0] ? " eBevco said: " + d.notes[0] : "");
+    this.hidden = true; $("bvo-bucket").hidden = false; $("bvo-check").disabled = false; bvo.rows = null; bvoRender();
+  });
+  function showDraft() {
+    var dr = null; try { dr = JSON.parse(localStorage.getItem("bv_draft") || "null"); } catch (e) {}
+    var el = $("inv-draft"); if (!el) { el = document.createElement("span"); el.id = "inv-draft"; el.className = "inv-draft"; $("inv-n").after(el); }
+    el.textContent = dr && dr.amount ? "eBevco draft invoice " + inr2.format(dr.amount) + (dr.pickup ? " · pick-up " + dr.pickup : "") : "";
+  }
+  showDraft();
+
+  $("bvb-date").addEventListener("change", function () { bv.pickup = this.value; try { localStorage.setItem("bv_pickup", this.value); } catch (e) {} if (bvo.rows) bvoRender(); });
   $("bvb-dates-re").addEventListener("click", bvLoadDates);
   async function bvStatus() {
     if (bv.checked) return; bv.checked = true;
