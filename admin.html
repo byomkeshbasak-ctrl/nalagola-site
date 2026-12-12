@@ -4586,6 +4586,7 @@
   }
   async function bvoCheck() {
     if (!bv.connected) { toast("Log in to eBevco first (top of the Indent tab)."); return; }
+    if (!bv.pickup) { toast("Pick the pick-up date first (top of the Indent tab)."); return; }
     $("bvo-check").disabled = true; $("bvo-st").textContent = "Reading eBevco's stock list…"; $("bvo-note").textContent = "";
     var m = await sb.from("bevco_map").select("*"); bvo.map = {}; (m.data || []).forEach(function (x) { bvo.map[x.item_name] = { brand: x.brand, ml: Number(x.ml), mrp: Number(x.mrp) }; });
     var d = await exCall({ action: "bv_stock", site: "bevco", date: bv.pickup || null });
@@ -4594,7 +4595,7 @@
     if (!d.ok) { $("bvo-st").textContent = d.error || "eBevco didn't list the stock."; return; }
     try { localStorage.removeItem("bv_draft"); } catch (e) {}
     bvo.rows = d.rows; bvo.send = {};
-    if (d.booked) $("bvo-note").textContent = "eBevco wanted a pick-up slot before showing stock, so " + d.booked + " is booked.";
+    if (d.booked) $("bvo-note").textContent = "Pick-up " + d.booked + " is booked on eBevco.";
     renderInvoice();
   }
   $("bvo-check").addEventListener("click", bvoCheck);
