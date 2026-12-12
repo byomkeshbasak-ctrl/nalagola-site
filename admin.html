@@ -1098,6 +1098,25 @@
           <button class="ghost" type="button" id="ind-cases-btn">Case sizes</button>
           <button class="ghost" type="button" id="ind-csv">Export CSV</button>
         </div>
+        <div class="exb" id="bvb">
+          <div class="exb-head">
+            <strong>eBevco (WBSBCL)</strong><span class="st" id="bvb-st">Checking…</span>
+            <button class="primary" type="button" id="bvb-login">Log in to eBevco</button>
+            <button class="ghost" type="button" id="bvb-out" hidden>Log out</button>
+          </div>
+          <form id="bvb-form" hidden autocomplete="on">
+            <div class="row">
+              <label id="bvb-u-l">User ID <input id="bvb-user" name="username" autocomplete="username"></label>
+              <label id="bvb-p-l">Password <input id="bvb-pw" name="password" type="password" autocomplete="current-password"></label>
+              <label>Answer the sum <span class="row" style="gap:8px;align-items:center"><span class="sum" id="bvb-sum"></span><input id="bvb-ans" type="number" min="0" max="18" style="width:80px" required></span></label>
+              <button class="primary" type="submit" id="bvb-go">Log in</button>
+              <button class="ghost" type="button" id="bvb-cancel">Cancel</button>
+            </div>
+            <label class="exb-rem" id="bvb-rem-l"><input type="checkbox" id="bvb-rem" checked> Remember the user ID and password (shared with eAbgari), so next time only the sum is asked</label>
+            <p class="note"><button class="linkish" type="button" id="bvb-change" hidden>Use a different user ID or password</button></p>
+            <p class="msg err" id="bvb-err" hidden></p>
+          </form>
+        </div>
         <p class="hint" id="ind-basis">Loading…</p>
         <div class="ind-sum" id="ind-sum"></div>
         <div class="ind-controls">
@@ -1163,7 +1182,7 @@
               <button class="ghost" type="button" id="exb-cancel">Cancel</button>
             </div>
             <label class="exb-rem"><input type="checkbox" id="exb-rem" checked> Remember the user ID and password, so next time only the sum is asked</label>
-            <p class="note">The password is turned into the same code eAbgari's own login page makes, here in your browser; only that code is sent, and saved if you tick Remember. <button class="linkish" type="button" id="exb-forget" hidden>Forget the saved login</button></p>
+            <p class="note">The password is turned into a code here in your browser (the first step of eAbgari's own login); only that code is sent, and saved if you tick Remember. The same login works for eBevco in the Indent tab. <button class="linkish" type="button" id="exb-forget" hidden>Forget the saved login</button></p>
             <p class="msg err" id="exb-lerr" hidden></p>
           </form>
           <div class="exb-prev" id="exb-prev" hidden>
@@ -3921,6 +3940,7 @@
   }
 
   async function loadIndent() {
+    bvStatus();
     var latest = state.allReports.reduce(function (m, r) { return r.report_date > m ? r.report_date : m; }, "");
     $("ind-title").textContent = "Indent";
     if (!latest) { $("ind-basis").textContent = "Upload a day's stock report first. The indent is worked out from the daily sales."; $("ind-sum").innerHTML = ""; $("ind-table").innerHTML = ""; return; }
@@ -4377,9 +4397,9 @@
     e.preventDefault();
     var ans = Number($("exb-ans").value);
     if (ans !== ex.n[0] + ex.n[1]) { $("exb-lerr").textContent = "That answer isn't right. Try the new sum."; $("exb-lerr").hidden = false; exSum("exb-sum"); $("exb-ans").value = ""; return; }
-    var user = $("exb-user").value.trim(), hash = md5b64(md5b64($("exb-pw").value) + "IITJJ");
+    var user = $("exb-user").value.trim(), pwh = md5b64($("exb-pw").value);   // the salt is added on the server, from the page eAbgari serves
     $("exb-pw").value = "";
-    if (await exLogin({ action: "login", user: user, pwhash: hash, answer: String(ans), remember: $("exb-rem").checked }, "exb-lerr", "exb-sum")) exRun();
+    if (await exLogin({ action: "login", user: user, pwh: pwh, answer: String(ans), remember: $("exb-rem").checked }, "exb-lerr", "exb-sum")) exRun();
   });
   $("exb-cancel").addEventListener("click", function () { $("exb-login").hidden = true; $("exb-pw").value = ""; });
   $("exb-cancel2").addEventListener("click", function () { $("exb-ask").hidden = true; });
@@ -4444,6 +4464,49 @@
     } catch (e) { ex.busy = false; exShow(); $("exb-t").innerHTML = '<tr><td class="empty">' + esc(String(e.message || e)) + "</td></tr>"; }
   }
   $("exb-upd").addEventListener("click", function () { if (!ex.busy) exRun(); });
+
+  // ---------- eBevco (WBSBCL indents): same user ID and password as eAbgari, its own session ----------
+  var bv = { connected: false, saved: false, user: "", n: [0, 0], full: false, checked: false, busy: false };
+  function bvShow() {
+    $("bvb-st").className = "st" + (bv.connected ? " on" : "");
+    $("bvb-st").textContent = bv.connected ? "Connected as " + bv.user : bv.saved ? "Login saved for " + bv.user : bv.msg || "Not connected";
+    $("bvb-login").hidden = bv.connected; $("bvb-out").hidden = !bv.connected;
+    $("bvb-login").disabled = bv.busy;
+  }
+  async function bvStatus() {
+    if (bv.checked) return; bv.checked = true;
+    var d = await exCall({ action: "status", site: "bevco" });
+    bv.connected = !!d.connected; bv.saved = !!d.saved; bv.user = d.user || ""; bv.msg = d.expired ? "Session ended" : "";
+    bvShow();
+  }
+  function bvOpen(full) {
+    bv.full = full || !bv.saved;
+    $("bvb-form").hidden = false; $("bvb-err").hidden = true;
+    ["bvb-u-l", "bvb-p-l", "bvb-rem-l"].forEach(function (id) { $(id).hidden = !bv.full; });
+    $("bvb-change").hidden = bv.full;
+    $("bvb-user").required = $("bvb-pw").required = bv.full;
+    bv.n = [1 + Math.floor(Math.random() * 9), 1 + Math.floor(Math.random() * 9)];
+    $("bvb-sum").textContent = bv.n[0] + " + " + bv.n[1] + " ="; $("bvb-ans").value = "";
+    if (bv.full) { $("bvb-user").value = $("bvb-user").value || bv.user || ""; ($("bvb-user").value ? $("bvb-pw") : $("bvb-user")).focus(); } else $("bvb-ans").focus();
+  }
+  $("bvb-login").addEventListener("click", function () { bvOpen(false); });
+  $("bvb-change").addEventListener("click", function () { bvOpen(true); });
+  $("bvb-cancel").addEventListener("click", function () { $("bvb-form").hidden = true; $("bvb-pw").value = ""; });
+  $("bvb-out").addEventListener("click", async function () { await exCall({ action: "logout", site: "bevco" }); bv.connected = false; bvShow(); });
+  $("bvb-form").addEventListener("submit", async function (e) {
+    e.preventDefault();
+    var ans = Number($("bvb-ans").value);
+    if (ans !== bv.n[0] + bv.n[1]) { $("bvb-err").textContent = "That answer isn't right. Try the new sum."; $("bvb-err").hidden = false; bvOpen(bv.full); $("bvb-err").hidden = false; return; }
+    var body = bv.full ? { action: "login", site: "bevco", user: $("bvb-user").value.trim(), pwh: md5b64($("bvb-pw").value), answer: String(ans), remember: $("bvb-rem").checked }
+                       : { action: "login", site: "bevco", use_saved: true, answer: String(ans) };
+    $("bvb-pw").value = ""; bv.busy = true; $("bvb-go").disabled = true; $("bvb-go").textContent = "Logging in…"; bvShow();
+    var d = await exCall(body);
+    bv.busy = false; $("bvb-go").disabled = false; $("bvb-go").textContent = "Log in";
+    if (!d.ok) { var full = bv.full || d.saved === false; bvOpen(full); $("bvb-err").textContent = (d.error || "The login was refused.") + (d.trail ? " [" + d.trail.slice(-6).join(" › ") + "]" : ""); $("bvb-err").hidden = false; bvShow(); return; }
+    bv.connected = true; bv.user = d.user; bv.saved = !!d.saved; $("bvb-form").hidden = true; bvShow();
+    ex.saved = ex.saved || bv.saved; if (!ex.user) ex.user = d.user;
+    toast("Connected to eBevco" + (d.title ? " (" + d.title + ")" : "") + ".");
+  });
 
   $("stm-from").addEventListener("change", stmFetch);
   $("stm-to").addEventListener("change", stmFetch);
