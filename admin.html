@@ -409,8 +409,17 @@
   .stm-t tbody.cat-tot td { font-weight: 600; background: var(--panel-2); }
   .stm-t tbody.cat-tot tr.first td { border-top: 2px solid var(--line); }
   .stm-t .sub-table select { padding: 3px 6px; font-size: 0.78rem; }
-  .grp-lock { white-space: nowrap; } .grp-lock .linkish { font-size: 0.74rem; margin-left: 6px; opacity: .75; }
-  .grp-new { color: var(--gold); font-size: 0.74rem; }
+  .sub-table.stm-items { table-layout: fixed; }
+  .sub-table.stm-items td { vertical-align: middle; }
+  .sub-table.stm-items td:first-child { white-space: normal; overflow-wrap: anywhere; }
+  .grp-lock, .grp-edit { display: flex; align-items: center; gap: 8px; min-height: 30px; }
+  .grp-lock span { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+  .grp-edit select { flex: 1; min-width: 0; width: 100%; }
+  .grp-btn { flex: none; width: 28px; height: 28px; display: inline-grid; place-items: center; border: 1px solid var(--line); border-radius: 8px; background: none; color: var(--muted); cursor: pointer; font-size: 0.8rem; opacity: .55; }
+  .grp-btn:hover, .grp-btn:focus-visible { opacity: 1; color: var(--gold); border-color: var(--gold); }
+  .grp-btn.ok { opacity: 1; color: var(--gold); border-color: var(--gold); }
+  tr:hover .grp-lock .grp-btn { opacity: .9; }
+  .grp-new { flex: none; color: var(--bg); background: var(--gold); font-size: 0.68rem; font-weight: 600; padding: 2px 6px; border-radius: 6px; }
   .stm-t .linkish { background: none; border: 0; padding: 0; color: var(--gold, #d9b26f); text-decoration: underline; cursor: pointer; font-size: 0.74rem; }
   .stm-t .sub-table td { white-space: nowrap; }
   .ind-cases { margin-bottom: 14px; padding: 14px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--bg); }
@@ -4387,11 +4396,11 @@
       var g = stmGroup(r), key = r.brand || r.item_name, saved = stm.map[r.brand] || stm.map[r.item_name];
       stm.unlocked = stm.unlocked || {};
       // Saved sub-categories are frozen; unlock to change one. New items get the picker plus a button to keep the guess.
-      if (saved && !stm.unlocked[key]) return '<span class="grp-lock">' + esc(g) + ' <button type="button" class="linkish" data-unlock="' + esc(key) + '" title="Unlock to change">🔒 Unlock</button></span>';
-      return (saved ? "" : '<span class="grp-new">New · </span>') + '<select data-brand="' + esc(r.brand || r.item_name) + '" aria-label="Sub-category for ' + esc(r.brand || r.item_name) + '">' +
+      if (saved && !stm.unlocked[key]) return '<div class="grp-lock"><span>' + esc(g) + '</span><button type="button" class="grp-btn" data-unlock="' + esc(key) + '" title="Unlock to change" aria-label="Unlock sub-category for ' + esc(key) + '">🔒</button></div>';
+      return '<div class="grp-edit">' + (saved ? "" : '<span class="grp-new">New</span>') + '<select data-brand="' + esc(r.brand || r.item_name) + '" aria-label="Sub-category for ' + esc(r.brand || r.item_name) + '">' +
         STM_GROUPS.filter(function (x) { return x[0] !== "Uncategorized" && x[0] !== "IML (strength not set)" || x[0] === g; })
           .map(function (x) { return "<option" + (x[0] === g ? " selected" : "") + ">" + esc(x[0]) + "</option>"; }).join("") + "</select>" +
-        (saved ? ' <button type="button" class="linkish" data-relock="' + esc(key) + '">Cancel</button>' : ' <button type="button" class="linkish" data-keep="' + esc(key) + '">Save</button>');
+        (saved ? '<button type="button" class="grp-btn" data-relock="' + esc(key) + '" title="Cancel" aria-label="Cancel">✕</button>' : '<button type="button" class="grp-btn ok" data-keep="' + esc(key) + '" title="Save and lock" aria-label="Save and lock">✓</button>') + "</div>";
     };
     $("stm-grp").innerHTML = '<thead><tr><th>Sub-category</th><th>Category</th><th class="num">Opening</th><th class="num">Purchase</th><th class="num">Sale</th><th class="num">Closing</th></tr></thead><tbody>' +
       STM_GROUPS.filter(function (g) { var o = c.by[g[0]]; return o && (o.op || o.si || o.so || o.cl || /^(Whisky|Rum|Vodka|Beer)/.test(g[0])); }).map(function (g) {
@@ -4399,10 +4408,10 @@
         var row = '<tr class="grp' + (open ? " sel" : "") + '" data-grp="' + esc(g[0]) + '"><td>' + esc(g[0]) + '</td><td class="tp">' + (g[1] === "BEER" ? "Beer" : g[1]) + "</td>" + cells(o) + "</tr>";
         if (open) {
           var items = o.items.slice().sort(function (a, b) { return (a.brand || "").localeCompare(b.brand || "") || (b.size_ml - a.size_ml) || a.item_name.localeCompare(b.item_name); });
-          row += '<tr class="sub-row"><td colspan="6"><table class="sub-table"><thead><tr><th>Item</th><th class="num">Size</th><th class="num">Opening</th><th class="num">Purchase</th><th class="num">Sale</th><th class="num">Closing</th><th>Sub-category</th></tr></thead><tbody>' +
+          row += '<tr class="sub-row"><td colspan="6"><table class="sub-table stm-items"><colgroup><col style="width:24%"><col style="width:10%"><col style="width:11%"><col style="width:11%"><col style="width:11%"><col style="width:11%"><col style="width:22%"></colgroup><thead><tr><th>Item</th><th class="num">Size</th><th class="num">Opening</th><th class="num">Purchase</th><th class="num">Sale</th><th class="num">Closing</th><th>Sub-category</th></tr></thead><tbody>' +
             items.map(function (r) {
               return "<tr><td>" + esc(r.item_name) + '</td><td class="num">' + (r.size_ml || "–") + ' ml</td><td class="num">' + stmFmt(stmQty(r, "opening")) + '</td><td class="num">' + stmFmt(stmQty(r, "stock_in")) +
-                '</td><td class="num">' + stmFmt(stmQty(r, "stock_out")) + '</td><td class="num">' + stmFmt(stmQty(r, "closing")) + "</td><td>" + gsel(r) + "</td></tr>";
+                '</td><td class="num">' + stmFmt(stmQty(r, "stock_out")) + '</td><td class="num">' + stmFmt(stmQty(r, "closing")) + "</td><td class=\"grp-cell\">" + gsel(r) + "</td></tr>";
             }).join("") + "</tbody></table></td></tr>";
         }
         return row;
