@@ -5174,6 +5174,7 @@
     ct.daily = (q[2].data || []).map(function (x) { if (x.nifty500) { x.n500raw = Number(x.nifty500); x.nifty500 = x.n500raw * Math.pow(1 + yld, (new Date(x.d) - new Date("2026-01-01")) / (365.25 * 864e5)); } return x; }); ct.sigs = q[3].data || []; ct.famRows = (q[4].data || []).filter(function (f, i, all) { return all.findIndex(function (g) { return g.family === f.family; }) === i; }); ct.fams = ct.famRows.map(function (x) { return x.family; }); ct.run = (q[5].data || [])[0] || null; ct.adds = q[6].data || []; ct.sec = {}; (q[7].data || []).forEach(function (x) { ct.sec[x.symbol] = x.sector; });
     ct.gtt = {}; ct.sl = {}; (q[8].data || []).forEach(function (x) { if (x.kind === "sl") ct.sl[x.position_id] = x; else ct.gtt[x.signal_id] = x; });
     renderCopy();
+    ctN500Live();
     kiteRefresh();
     loadReminders();
   }
@@ -5268,6 +5269,12 @@
   function ctPct(v, d) { return (v >= 0 ? "+" : "−") + Math.abs(v * 100).toFixed(d == null ? 1 : d) + "%"; }
   function ctSigned(v) { return (v >= 0 ? "+" : "−") + inr.format(Math.abs(v)); }
   function ctCr(v) { return "₹" + (v / 1e7).toFixed(v >= 1e9 ? 0 : 1) + " Cr"; }
+  // Live Nifty 500 for the benchmark XIRR tile (Zerodha, else Yahoo); at most every 5 minutes
+  async function ctN500Live() {
+    if (ct.n500At && Date.now() - ct.n500At < 5 * 60000) return;
+    ct.n500At = Date.now();
+    try { var r = await sb.functions.invoke("update-prices", { body: { mode: "index", index: "nifty500" } }); if (r.data && r.data.nifty && r.data.nifty.price > 0) { ct.n500 = r.data.nifty; renderCopy(); } } catch (e) {}
+  }
   function renderCopy() {
     var c = ct.cfg || { start_capital: 250000, max_open: 25, pos_pct: 0.04, start_date: null };
     // Live capital = the stages recorded so far (IPS section 15); returns are measured on unit value so deposits don't count as gains
@@ -5308,6 +5315,21 @@
     });
     flows.sort(function (a, b) { return a.d < b.d ? -1 : a.d > b.d ? 1 : 0; });
     var xirr = ctXirr(flows), spanDays = flows.length ? (new Date(flows[flows.length - 1].d) - new Date(flows[0].d)) / 864e5 : 0;
+    // Benchmark XIRR: the same rupees, on the same dates, put into the Nifty 500 TRI instead (buys in, sales out, open positions
+    // valued at the TRI now: live Nifty 500 when fetched, else the last close on file)
+    var yl = Number(c.tri_yield || 0.013), triOf = function (v, d) { return v * Math.pow(1 + yl, (new Date(d) - new Date("2026-01-01")) / (365.25 * 864e5)); };
+    var triRows = (ct.tdays || []).filter(function (x) { return x.nifty500; });
+    var triOn = function (d) { var r = null; triRows.forEach(function (x) { if (x.d <= d) r = x; }); return r ? triOf(Number(r.nifty500), r.d) : (triRows[0] ? triOf(Number(triRows[0].nifty500), triRows[0].d) : null); };
+    var triLastRow = triRows[triRows.length - 1], liveN = ct.n500 && ct.n500.price > 0;
+    var triNow = liveN ? triOf(ct.n500.price, todayISO()) : triLastRow ? triOf(Number(triLastRow.nifty500), triLastRow.d) : null;
+    var bFlows = [];
+    if (triNow) ct.pos.forEach(function (p) {
+      var a = Number(p.qty) * Number(p.entry_price) + Number(p.cost_in), t0 = triOn(p.entry_date); if (!t0) return;
+      bFlows.push({ d: p.entry_date, v: -a });
+      bFlows.push(p.status === "closed" ? { d: p.exit_date, v: a / t0 * triOn(p.exit_date) } : { d: kt.prices && kt.prices[p.symbol] ? todayISO() : (p.last_date || lastD), v: a / t0 * triNow });
+    });
+    bFlows.sort(function (a, b) { return a.d < b.d ? -1 : a.d > b.d ? 1 : 0; });
+    var bXirr = ctXirr(bFlows), bAt = liveN ? "live Nifty 500 " + new Date(ct.n500.time * 1000).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) : triLastRow ? "Nifty 500 close " + fmtDate(triLastRow.d) : "";
     var deployed = ct.pos.reduce(function (a, p) { return a + Number(p.qty) * Number(p.entry_price) + Number(p.cost_in); }, 0);
     var tradePnl = real + unreal;
     // Headline: current value of the open positions; the first tile has what they cost (buy value + charges)
@@ -5329,7 +5351,7 @@
       k("Open positions", open.length + " / " + c.max_open, "cost " + inr.format(cost) + " · now " + inr.format(inv)) +
       k("Win rate", closed.length ? Math.round(wins / closed.length * 100) + "%" : "–", closed.length ? wins + " of " + closed.length + " closed in profit" : "no closed trades yet") +
       k("Max drawdown", dd ? ctPct(dd) : "–", "on unit value, from its highest", dd < -0.15 ? "neg" : "") +
-      k("Nifty 500 TRI since first buy", nRet == null ? "–" : ctPct(nRet), nRet == null ? "objective: TRI + 5 pts a year" : "book " + ctPct(uvRet) + " · " + (uvRet - nRet >= 0 ? "ahead by " : "behind by ") + Math.abs((uvRet - nRet) * 100).toFixed(1) + " pts · objective TRI + 5 pts a year") +
+      k("Nifty 500 TRI XIRR since first buy", bXirr == null ? "–" : ctPct(bXirr), bXirr == null ? "objective: TRI + 5 pts a year" : "same cash flows in the TRI · " + bAt + (xirr != null ? " · book " + (xirr - bXirr >= 0 ? "ahead by " : "behind by ") + Math.abs((xirr - bXirr) * 100).toFixed(1) + " pts" : ""), bXirr == null ? "" : bXirr >= 0 ? "pos" : "neg") +
       k("Paper book", shEq == null ? "–" : inr.format(shEq), shEq == null ? "starts " + fmtDate(c.shadow_start || "2026-12-07") + " with " + inr.format(Number(c.shadow_capital || 200000)) : ctPct(shEq / Number(c.shadow_capital || 200000) - 1) + " · " + shOpen + " open · " + (shDd < -0.0005 ? ctPct(shDd) + " from its peak" : "at its peak"), shEq == null ? "" : shEq >= Number(c.shadow_capital || 200000) ? "pos" : "neg") ;
 
     // Review gates (IPS section 12) are judged on the paper book: the first review is after 25 closed paper trades or
