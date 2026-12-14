@@ -381,7 +381,6 @@
   .rec-pick select { max-width: 280px; }
   .rec-auto { font-size: 0.78rem; margin: 6px 0; }
   .rec-saved { margin-top: 12px; }
-  #inv-box { grid-column: 2; margin-top: 0; }
   .bv-working { color: var(--gold, #d9b26f); }
   .bv-done { color: #7cc48a; }
   .inv-draft.stale { border-color: #c98a3a; color: #c98a3a; }
@@ -419,6 +418,15 @@
   .grp-btn:hover, .grp-btn:focus-visible { opacity: 1; color: var(--gold); border-color: var(--gold); }
   .grp-btn.ok { opacity: 1; color: var(--gold); border-color: var(--gold); }
   tr:hover .grp-lock .grp-btn { opacity: .9; }
+  .upload-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: start; }
+  .upload-pair > .card { margin-top: 18px; min-width: 0; }
+  .upload-pair .upload-card { grid-template-columns: 1fr; height: calc(100% - 18px); align-content: start; }
+  .upload-pair .upload-card .drop, .upload-pair .upload-card .preview { grid-column: 1; }
+  .upload-pair .upload-card .preview { margin-top: 14px; }
+  .upload-pair .upload-card .preview:empty { display: none; }
+  /* a stock report being checked needs the full width */
+  .upload-pair > .card:has(#rep-preview:not([hidden])) { grid-column: 1 / -1; }
+  @media (max-width: 900px) { .upload-pair { grid-template-columns: 1fr; gap: 0; } }
   .grp-new { flex: none; color: var(--bg); background: var(--gold); font-size: 0.68rem; font-weight: 600; padding: 2px 6px; border-radius: 6px; }
   .stm-t .linkish { background: none; border: 0; padding: 0; color: var(--gold, #d9b26f); text-decoration: underline; cursor: pointer; font-size: 0.74rem; }
   .stm-t .sub-table td { white-space: nowrap; }
@@ -1330,6 +1338,7 @@
 
     <!-- ===== Daily ledger ===== -->
     <section id="pane-book" role="tabpanel" hidden>
+      <div class="upload-pair">
       <div class="card upload-card">
           <h2>Upload day's stock report</h2>
           <label class="drop" id="rep-drop">
@@ -1348,6 +1357,7 @@
           </label>
           <div id="inv-box" class="preview"></div>
         </div>
+      </div>
       <div class="card sub-card">
         <div class="list-head">
           <h2 id="book-title">Daily ledger</h2>
@@ -5105,14 +5115,15 @@
     var line = function (iv) { return esc("No. " + iv.invoice_no.split("/").pop() + " · " + fmtDate(iv.invoice_date) + " · " + iv.lines.length + " items, " + num.format(iv.bottles) + " btl" + (iv.amount ? " · " + inr.format(iv.amount) : "")); };
     var h = (errs && errs.length ? '<div class="msg err">' + errs.map(esc).join("<br>") + "</div>" : "") + (notes && notes.length ? '<div class="msg">' + notes.map(esc).join("<br>") + "</div>" : "");
     h += wait.length ? '<div class="rec"><h4>Waiting for a stock report</h4><div class="muted">Counted as received in the Indent until the day\'s stock report takes them in.</div><div class="rec-src">' +
-      wait.map(function (iv) { return line(iv) + ' <button type="button" class="link-btn" data-invdel="' + esc(iv.invoice_no) + '">remove</button>'; }).join("<br>") + "</div></div>" : (placed.length || h ? "" : '<div class="muted">No invoices waiting.</div>');
+      wait.map(function (iv) { return line(iv) + ' <button type="button" class="link-btn" data-invdel="' + esc(iv.invoice_no) + '">remove</button>'; }).join("<br>") + "</div></div>" : (h ? "" : '<div class="muted">No invoices waiting.</div>');
     // invoices put with an already saved report: check that report's StockIn against them
     var days = {}; placed.forEach(function (iv) { (days[iv.report_date] = days[iv.report_date] || []).push(iv); });
     for (var d in days) {
       var all = await sb.from("bevco_invoices").select("*").eq("report_date", d), ls = await fetchAll(function () { return sb.from("stock_report_lines").select("item_name,mrp,size_ml,stock_in").eq("report_date", d); });
       var pp = { date: d, lines: (ls.data || []).map(function (l) { return { item_name: l.item_name, mrp: Number(l.mrp), size_ml: l.size_ml, stock_in: Number(l.stock_in) }; }), invs: (all.data || []).map(invFromRow), recSel: {}, readOnly: true };
       var ch = await purchaseCheck(pp);
-      h += '<div class="rec-saved"><b>' + fmtLong(d) + " report</b> (already saved)" + ch + "</div>";
+      // only worth showing when the saved report and its invoices disagree
+      if (!/Purchases match exactly/.test(ch)) h += '<div class="rec-saved"><b>' + fmtLong(d) + " report</b> (already saved)" + ch + "</div>";
     }
     box.innerHTML = h;
     box.querySelectorAll("[data-invdel]").forEach(function (b) { b.onclick = async function () {
