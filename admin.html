@@ -4395,11 +4395,6 @@
             }).join("") + "</tbody></table></td></tr>";
         }
         return row;
-      }).join("") + "</tbody>" +
-      // Per-category totals under the sub-categories, as on the excise register
-      '<tbody class="cat-tot">' + [["FL", "Foreign Liquor"], ["BEER", "Beer"], ["IML", "India Made Liquor"]].map(function (k, i) {
-        var o = c.ty[k[0]] || { op: 0, si: 0, so: 0, cl: 0 };
-        return "<tr" + (i === 0 ? ' class="first"' : "") + "><td>Total : " + k[1] + '</td><td class="tp">' + (k[0] === "BEER" ? "Beer" : k[0]) + "</td>" + cells(o) + "</tr>";
       }).join("") + "</tbody>" + foot.replace("<td>Total</td>", "<td>Total</td><td></td>");
   }
   // ---------- eAbgari: file the day's purchase and sale (in litres) for Foreign Liquor, Beer and India Made Liquor ----------
