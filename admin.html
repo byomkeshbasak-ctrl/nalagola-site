@@ -409,6 +409,9 @@
   .stm-t tbody.cat-tot td { font-weight: 600; background: var(--panel-2); }
   .stm-t tbody.cat-tot tr.first td { border-top: 2px solid var(--line); }
   .stm-t .sub-table select { padding: 3px 6px; font-size: 0.78rem; }
+  .grp-lock { white-space: nowrap; } .grp-lock .linkish { font-size: 0.74rem; margin-left: 6px; opacity: .75; }
+  .grp-new { color: var(--gold); font-size: 0.74rem; }
+  .stm-t .linkish { background: none; border: 0; padding: 0; color: var(--gold, #d9b26f); text-decoration: underline; cursor: pointer; font-size: 0.74rem; }
   .stm-t .sub-table td { white-space: nowrap; }
   .ind-cases { margin-bottom: 14px; padding: 14px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--bg); }
   .ind-cases h3 { font-size: 0.85rem; font-weight: 600; margin: 4px 0 8px; }
@@ -1238,7 +1241,7 @@
         <p class="hint" id="stm-basis">Loading…</p>
         <h3 class="stm-h">By category</h3>
         <div class="table-wrap" role="region" aria-label="Stock by category" tabindex="0"><table id="stm-type" class="stm-t"></table></div>
-        <h3 class="stm-h">By sub-category</h3>
+        <h3 class="stm-h">By sub-category <button type="button" class="ghost" id="stm-lockall" hidden style="margin-left:10px;font-size:0.78rem;padding:4px 10px"></button></h3>
         <div class="table-wrap" role="region" aria-label="Stock by sub-category" tabindex="0"><table id="stm-grp" class="stm-t"></table></div>
       </div>
     </section>
@@ -4377,11 +4380,18 @@
       var o = c.ty[k] || { op: 0, si: 0, so: 0, cl: 0 };
       return "<tr><td>" + (k === "BEER" ? "Beer" : k) + "</td>" + cells(o) + "</tr>";
     }).join("") + "</tbody>" + foot;
+    var news = {}; stm.rows.forEach(function (r) { if (!(stm.map[r.brand] || stm.map[r.item_name])) news[r.brand || r.item_name] = stmGroup(r); });
+    var nn = Object.keys(news).length; stm.news = news;
+    $("stm-lockall").hidden = !nn; $("stm-lockall").textContent = "Save and lock " + nn + " new item" + (nn === 1 ? "" : "s") + " as shown";
     var gsel = function (r) {
-      var g = stmGroup(r);
-      return '<select data-brand="' + esc(r.brand || r.item_name) + '" aria-label="Sub-category for ' + esc(r.brand || r.item_name) + '">' +
+      var g = stmGroup(r), key = r.brand || r.item_name, saved = stm.map[r.brand] || stm.map[r.item_name];
+      stm.unlocked = stm.unlocked || {};
+      // Saved sub-categories are frozen; unlock to change one. New items get the picker plus a button to keep the guess.
+      if (saved && !stm.unlocked[key]) return '<span class="grp-lock">' + esc(g) + ' <button type="button" class="linkish" data-unlock="' + esc(key) + '" title="Unlock to change">🔒 Unlock</button></span>';
+      return (saved ? "" : '<span class="grp-new">New · </span>') + '<select data-brand="' + esc(r.brand || r.item_name) + '" aria-label="Sub-category for ' + esc(r.brand || r.item_name) + '">' +
         STM_GROUPS.filter(function (x) { return x[0] !== "Uncategorized" && x[0] !== "IML (strength not set)" || x[0] === g; })
-          .map(function (x) { return "<option" + (x[0] === g ? " selected" : "") + ">" + esc(x[0]) + "</option>"; }).join("") + "</select>";
+          .map(function (x) { return "<option" + (x[0] === g ? " selected" : "") + ">" + esc(x[0]) + "</option>"; }).join("") + "</select>" +
+        (saved ? ' <button type="button" class="linkish" data-relock="' + esc(key) + '">Cancel</button>' : ' <button type="button" class="linkish" data-keep="' + esc(key) + '">Save</button>');
     };
     $("stm-grp").innerHTML = '<thead><tr><th>Sub-category</th><th>Category</th><th class="num">Opening</th><th class="num">Purchase</th><th class="num">Sale</th><th class="num">Closing</th></tr></thead><tbody>' +
       STM_GROUPS.filter(function (g) { var o = c.by[g[0]]; return o && (o.op || o.si || o.so || o.cl || /^(Whisky|Rum|Vodka|Beer)/.test(g[0])); }).map(function (g) {
@@ -4813,18 +4823,34 @@
     this.querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
     stmRender();
   });
+  async function stmSaveGrp(brand, grp) {
+    var was = stm.map[brand];
+    stm.map[brand] = grp; if (stm.unlocked) delete stm.unlocked[brand]; stmRender();
+    var r = await sb.from("stock_group_map").upsert({ brand: brand, grp: grp, updated_at: new Date().toISOString() });
+    if (r.error) { if (was) stm.map[brand] = was; else delete stm.map[brand]; stmRender(); toast("Could not save: " + r.error.message); return; }
+    toast(brand + " now counts under " + grp + ". Locked.");
+  }
+  $("stm-lockall").addEventListener("click", async function () {
+    var n = stm.news || {}, ks = Object.keys(n); if (!ks.length) return;
+    this.disabled = true;
+    var at = new Date().toISOString(), r = await sb.from("stock_group_map").upsert(ks.map(function (k) { return { brand: k, grp: n[k], updated_at: at }; }));
+    this.disabled = false;
+    if (r.error) { toast("Could not save: " + r.error.message); return; }
+    ks.forEach(function (k) { stm.map[k] = n[k]; }); stmRender();
+    toast(ks.length + " sub-categories saved and locked.");
+  });
   $("stm-grp").addEventListener("click", function (e) {
-    if (e.target.closest("select")) return;
+    var u = e.target.closest("[data-unlock]"), l = e.target.closest("[data-relock]"), k = e.target.closest("[data-keep]");
+    if (u) { stm.unlocked = stm.unlocked || {}; stm.unlocked[u.dataset.unlock] = true; stmRender(); return; }
+    if (l) { delete stm.unlocked[l.dataset.relock]; stmRender(); return; }
+    if (k) { var sel = k.parentNode.querySelector("select[data-brand]"); stmSaveGrp(k.dataset.keep, sel.value); return; }
+    if (e.target.closest("select, .grp-lock, .grp-new")) return;
     var tr = e.target.closest("tr.grp"); if (!tr) return;
     stm.open = stm.open === tr.dataset.grp ? null : tr.dataset.grp; stmRender();
   });
   $("stm-grp").addEventListener("change", async function (e) {
     var s = e.target.closest("select[data-brand]"); if (!s) return;
-    var brand = s.dataset.brand, grp = s.value, was = stm.map[brand];
-    stm.map[brand] = grp; stmRender();
-    var r = await sb.from("stock_group_map").upsert({ brand: brand, grp: grp, updated_at: new Date().toISOString() });
-    if (r.error) { if (was) stm.map[brand] = was; else delete stm.map[brand]; stmRender(); toast("Could not save: " + r.error.message); return; }
-    toast(brand + " now counts under " + grp + ".");
+    stmSaveGrp(s.dataset.brand, s.value);
   });
   $("stm-csv").addEventListener("click", function () {
     if (!stm.rows.length) { toast("Nothing to export."); return; }
