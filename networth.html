@@ -5273,7 +5273,7 @@
   async function ctN500Live() {
     if (ct.n500At && Date.now() - ct.n500At < 5 * 60000) return;
     ct.n500At = Date.now();
-    try { var r = await sb.functions.invoke("update-prices", { body: { mode: "index", index: "nifty500" } }); if (r.data && r.data.nifty && r.data.nifty.price > 0) { ct.n500 = r.data.nifty; renderCopy(); } } catch (e) {}
+    try { var r = await sb.functions.invoke("update-prices", { body: { mode: "index", index: "nifty500" } }); if (r.data && r.data.nifty && r.data.nifty.price > 0) { ct.n500 = r.data.nifty; renderCopy(); kitePaint(); } } catch (e) {}
   }
   function renderCopy() {
     var c = ct.cfg || { start_capital: 250000, max_open: 25, pos_pct: 0.04, start_date: null };
