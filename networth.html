@@ -5396,12 +5396,12 @@
 
     ctEquityChart(trackFrom ? days.filter(function (x) { return x.d >= trackFrom; }) : [], start, n0, trackFrom);
     // Open positions by sector, at the last close
-    var secV = {}; open.forEach(function (p) { var k3 = ct.sec[p.symbol] || "Unclassified"; secV[k3] = (secV[k3] || 0) + Number(p.qty) * Number(p.last_close); });
+    var secV = {}; open.forEach(function (p) { var k3 = ct.sec[p.symbol] || "Unclassified"; secV[k3] = (secV[k3] || 0) + Number(p.qty) * pxOf(p); });
     var secN = Object.keys(secV).length;
     donut("ct-exits", Object.keys(secV).map(function (k3) { return { l: k3, v: secV[k3] }; }), [inr.format(inv).replace("₹", "₹ "), secN + (secN === 1 ? " sector" : " sectors")]);
     // P&L by fund house (realised + unrealised)
     var fam = {};
-    ct.pos.forEach(function (p) { var v = p.status === "closed" ? Number(p.pnl) : Number(p.qty) * (Number(p.last_close) - Number(p.entry_price)) - Number(p.cost_in); var f = fam[p.family] || (fam[p.family] = { v: 0, n: 0 }); f.v += v; f.n++; });
+    ct.pos.forEach(function (p) { var v = p.status === "closed" ? Number(p.pnl) : Number(p.qty) * (pxOf(p) - Number(p.entry_price)) - Number(p.cost_in); var f = fam[p.family] || (fam[p.family] = { v: 0, n: 0 }); f.v += v; f.n++; });
     var fk = Object.keys(fam).sort(function (a, b) { return fam[b].v - fam[a].v; }), mx = Math.max.apply(null, fk.map(function (f) { return Math.abs(fam[f].v); }).concat([1]));
     $("ct-fams").innerHTML = fk.length ? '<div class="ct-bars">' + fk.map(function (f) {
       var v = fam[f].v, w = Math.abs(v) / mx * 50;
@@ -5414,11 +5414,11 @@
     var sorted = open.slice().sort(function (a, b) { return a.entry_date < b.entry_date ? 1 : -1; });
     $("ct-open-s").textContent = open.length ? "cost " + inr.format(cost) + " · value " + inr.format(inv) : "";
     $("ct-open").innerHTML = open.length ? head([[""], ["Stock"], ["Fund house"], ["Entry", 1], ["Qty", 1], ["Price", 1], ["P&L", 1], ["Stop", 1], ["Kite SL"]]) + "<tbody>" + sorted.map(function (p) {
-      var q2 = Number(p.qty), ep = Number(p.entry_price), lc = Number(p.last_close), pl = q2 * (lc - ep) - Number(p.cost_in), toStop = lc / Number(p.stop) - 1;
+      var q2 = Number(p.qty), ep = Number(p.entry_price), lc = pxOf(p), pl = q2 * (lc - ep) - Number(p.cost_in), toStop = lc / Number(p.stop) - 1;   // live price when fetched, else the last close
       var an = (sigAdd[p.signal_id] || 1) > 1 ? " · add-on " + sigAdd[p.signal_id] : "", k = "p" + p.id, isOpen = ctExpanded.has(k);
       var hard = ctSnap(ep * 0.8, ctTk(p.symbol), "f"), trail = p.trail_on ? ctSnap(Number(p.high_close) * 0.75, ctTk(p.symbol), "f") : null;
       return '<tr class="ct-row' + (toStop < 0.05 ? " near" : "") + (isOpen ? " open" : "") + '" data-x="' + k + '" tabindex="0" aria-expanded="' + isOpen + '"><td class="ct-chev"><span>›</span></td><td><b>' + esc(p.symbol) + "</b>" + (an ? ' <span class="imp-tag">add-on</span>' : "") + (p.source === "kite" ? "" : ' <span class="ct-dim" title="Simulated entry from the earlier paper book, not a Kite order">paper</span>') + '</td><td class="ct-ell" title="' + esc(p.family) + '">' + esc(p.family) + "</td>" +
-        '<td class="num">' + inr2.format(ep) + '</td><td class="num">' + q2 + '</td><td class="num ct-oplive" data-pos="' + p.id + '" title="Last close ' + inr2.format(lc) + '">' + inr2.format(lc) + "</td>" +
+        '<td class="num">' + inr2.format(ep) + '</td><td class="num">' + q2 + '</td><td class="num ct-oplive" data-pos="' + p.id + '" title="Last close ' + inr2.format(p.last_close) + '">' + inr2.format(lc) + "</td>" +
         '<td class="num ct-oppl ' + (pl >= 0 ? "pos" : "neg") + '" data-pos="' + p.id + '">' + ctSigned(pl) + ' <span class="ct-dim">' + ctPct(lc / ep - 1) + "</span></td>" +
         '<td class="num">' + inr2.format(p.stop) + (p.trail_on ? ' <span class="ct-dim">trail</span>' : "") + '</td><td><div class="ct-slslot" data-pos="' + p.id + '"></div></td></tr>' +
         '<tr class="ct-det" data-for="' + k + '"' + (isOpen ? "" : " hidden") + '><td></td><td colspan="8"><div class="ct-detgrid">' +
