@@ -1230,6 +1230,7 @@
             <p class="msg err" id="exb-lerr" hidden></p>
           </form>
           <div class="exb-prev" id="exb-prev" hidden>
+            <div class="seg" id="exb-unit" role="group" aria-label="Show eAbgari figures in" style="margin-bottom:8px"><button type="button" data-u="bl" aria-pressed="true">On BL (litres)</button><button type="button" data-u="pcs" aria-pressed="false">On PCS (bottles)</button></div>
             <div class="table-wrap"><table class="stm-t" id="exb-t"></table></div>
             <p class="note" id="exb-note"></p>
           </div>
@@ -4487,13 +4488,14 @@
   async function exOurs(date) {
     var r = await sb.rpc("stock_statement", { d1: date, d2: date });
     if (r.error) throw new Error(r.error.message);
-    var t = {}; EX_TYPES.forEach(function (x) { t[x[1]] = { op: 0, si: 0, so: 0, cl: 0 }; });
+    var t = {}, b = {}; EX_TYPES.forEach(function (x) { t[x[1]] = { op: 0, si: 0, so: 0, cl: 0 }; b[x[1]] = { op: 0, si: 0, so: 0, cl: 0 }; });
     (r.data || []).forEach(function (row) {
       var k = STM_TYPE[stmGroup(row)]; if (!t[k]) return; var L = (Number(row.size_ml) || 0) / 1000;
       t[k].op += (Number(row.opening) || 0) * L; t[k].si += (Number(row.stock_in) || 0) * L; t[k].so += (Number(row.stock_out) || 0) * L; t[k].cl += (Number(row.closing) || 0) * L;
+      b[k].op += Number(row.opening) || 0; b[k].si += Number(row.stock_in) || 0; b[k].so += Number(row.stock_out) || 0; b[k].cl += Number(row.closing) || 0;
     });
     Object.keys(t).forEach(function (k) { ["op", "si", "so", "cl"].forEach(function (f) { t[k][f] = Math.round(t[k][f] * 100) / 100; }); });
-    return { rows: (r.data || []).length, t: t };
+    return { rows: (r.data || []).length, t: t, b: b };
   }
   var f2 = function (v) { return v == null || isNaN(v) ? "–" : Number(v).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
   function exRows() {
@@ -4511,11 +4513,20 @@
     });
   }
   function exRender() {
-    var rows = exRows();
-    $("exb-t").innerHTML = '<thead><tr><th>Category</th><th class="num">Opening (yours)</th><th class="num">Opening (eAbgari)</th><th class="num">Purchase</th><th class="num">Sale</th><th class="num">Closing</th><th>Status</th></tr></thead><tbody>' +
-      rows.map(function (r) { return "<tr><td>" + r.x[2] + '</td><td class="num">' + f2(r.o.op) + '</td><td class="num">' + f2(r.p.site_opening) + '</td><td class="num">' + f2(r.o.si) + '</td><td class="num">' + f2(r.o.so) + '</td><td class="num">' + f2(r.o.cl) + '</td><td class="ex-st ' + r.cls + '">' + esc(r.st) + "</td></tr>"; }).join("") + "</tbody>";
-    $("exb-note").textContent = "Litres (BL) from your stock report for " + fmtLong($("exb-date").value) + ". A category is sent only when eAbgari's opening + purchase − sale equals your closing. If eAbgari already has different figures for the day, they're saved again with yours; matching figures are left alone. eAbgari freezes the day's data after 11 am.";
+    var rows = exRows(), pcs = ex.unit === "pcs", n0 = function (v) { return Math.round(v || 0).toLocaleString("en-IN"); };
+    $("exb-t").innerHTML = '<thead><tr><th>Category</th><th class="num">Opening (yours)</th>' + (pcs ? "" : '<th class="num">Opening (eAbgari)</th>') + '<th class="num">Purchase</th><th class="num">Sale</th><th class="num">Closing</th><th>Status</th></tr></thead><tbody>' +
+      rows.map(function (r) {
+        var q = pcs ? ex.ours.b[r.x[1]] : r.o, f = pcs ? n0 : f2;
+        return "<tr><td>" + r.x[2] + '</td><td class="num">' + f(q.op) + "</td>" + (pcs ? "" : '<td class="num">' + f2(r.p.site_opening) + "</td>") + '<td class="num">' + f(q.si) + '</td><td class="num">' + f(q.so) + '</td><td class="num">' + f(q.cl) + '</td><td class="ex-st ' + r.cls + '">' + esc(r.st) + "</td></tr>";
+      }).join("") + "</tbody>";
+    $("exb-note").textContent = (pcs ? "Bottles (PCS) sold and bought, from your stock report for " + fmtLong($("exb-date").value) + ". eAbgari itself is filed in litres, so the status column stays in litres." : "Litres (BL) from your stock report for " + fmtLong($("exb-date").value) + ".") + " A category is sent only when eAbgari's opening + purchase − sale equals your closing. If eAbgari already has different figures for the day, they're saved again with yours; matching figures are left alone. eAbgari freezes the day's data after 11 am.";
   }
+  $("exb-unit").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-u]"); if (!b) return;
+    ex.unit = b.dataset.u;
+    this.querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+    if (ex.ours && ex.ours.b) exRender();
+  });
   // One click: log in if needed, read eAbgari, then send every category whose closing matches
   async function exRun() {
     var date = $("exb-date").value || stm.latest || todayISO(); $("exb-date").value = date;
