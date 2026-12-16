@@ -5240,7 +5240,7 @@
     if (!Object.keys(got).length && !invs.length) {
       p.rec = { open: open, inv: inv.length, rows: [], bad: [], unmatched: [], src: [], anySrc: false, useInv: false, invUsed: [], shorts: [], totalIn: 0, money: { order: 0, invoiced: 0 } };
       p.recAck = false; p.recSel = {};
-      return '<div class="rec"><h4>Purchase check</h4><div class="msg ok">No purchases in this file, so there is nothing to check against an order.</div></div>';
+      return '<div class="rec"><h4>Purchase check</h4><div class="msg ok">No purchases in this file.</div></div>';
     }
     (q[2].data || []).forEach(function (x) { rev[x.brand + "|" + Number(x.ml) + "|" + Number(x.mrp)] = x.item_name; });
     (q[3].data || []).forEach(function (x) { if (x.report_date && x.report_date !== p.date) used[x.invoice_no] = x.report_date; });
@@ -5248,9 +5248,7 @@
       p.recSel = {};
       var due = open.filter(function (o) { return !o.pickup || o.pickup <= p.date; });
       // only pick an order when the file actually has purchases
-      if (!Object.keys(got).length) {}
-      else if (due.length) p.recSel["i" + due[0].id] = true;
-      else if (!invs.length && inv.length && Object.keys(got).length) p.recSel.inv = true;
+      if (invs.length && due.length) p.recSel["i" + due[0].id] = true;
     }
     // what was ordered (ticked orders and/or the Final invoice)
     var ord = {}, unknown = [], ordNames = [];
@@ -5277,7 +5275,8 @@
         if (ln.cases > 0 && !ln.loose) disp[k].n = ln.bottles / ln.cases;
       });
     });
-    var useInv = invUsed.length > 0, want = useInv ? disp : ord, srcNames = useInv ? invUsed.map(function (x) { return "invoice " + x.invoice_no.split("/").pop(); }) : ordNames;
+    // StockIn is checked against the invoices only; the order is just for short supply, the refund and marking it received
+    var useInv = invUsed.length > 0, want = disp, srcNames = useInv ? invUsed.map(function (x) { return "invoice " + x.invoice_no.split("/").pop(); }) : [];
     var rows = [], keys = {};
     Object.keys(want).concat(Object.keys(got)).forEach(function (k) { keys[k] = 1; });
     Object.keys(keys).forEach(function (k) {
@@ -5301,7 +5300,8 @@
     });
     p.rec = { open: open, inv: inv.length, rows: rows, bad: bad, unmatched: unmatched, src: srcNames, anySrc: anySrc, useInv: useInv, invUsed: invUsed, shorts: shorts,
       totalIn: Object.keys(got).reduce(function (a, k) { return a + got[k].b; }, 0) };
-    if (!bad.length && !unmatched.length) p.recAck = false;
+    p.rec.needPdf = !useInv && p.rec.totalIn > 0 && !p.readOnly;
+    if (!bad.length && !unmatched.length && !p.rec.needPdf) p.recAck = false;
 
     // ---- what the panel shows ----
     var invBlock = invs.length ? '<div class="rec-src"><b>Invoices</b><br>' + invs.map(function (iv) {
@@ -5319,15 +5319,15 @@
         return '<div class="rec-pick">' + esc(u.ln.brand + " · " + u.ln.ml + " ml · ₹" + u.ln.mrp + " · " + u.ln.bottles + " btl") + ' → <select data-invpick="' + u.i + ":" + u.j + '"><option value="">pick the item…</option>' +
           opts.map(function (o) { return '<option value="' + esc(o.name) + '">' + esc(o.name) + "</option>"; }).join("") + "</select></div>";
       }).join("") + "</div>" : "";
-    var ordPick = '<div class="rec-src"><b>' + (useInv ? "Order (to spot short supply)" : "Order to check against") + "</b><br>" + (open.length ? open.map(function (o) {
+    var ordPick = !useInv ? "" : '<div class="rec-src"><b>Order these invoices came from</b> <span class="muted">(for short supply, the refund, and to mark it received)</span><br>' + (open.length ? open.map(function (o) {
         return '<label class="rec-opt"><input type="checkbox" data-recsel="i' + o.id + '"' + (p.recSel["i" + o.id] ? " checked" : "") + "> " +
           esc((o.indent_no || "Order") + " · pick-up " + (o.pickup ? fmtDate(o.pickup) : "not set") + " · " + (o.items || []).length + " items" + (o.draft_amount ? " · " + inr.format(Number(o.draft_amount)) : "")) +
           '</label> <button type="button" class="link-btn" data-recgone="' + o.id + '">not coming (cancelled)</button>';
       }).join("<br>") : '<span class="muted">No open eBevco orders recorded.</span>') +
       (inv.length ? '<br><label class="rec-opt"><input type="checkbox" data-recsel="inv"' + (p.recSel.inv ? " checked" : "") + "> The current Final invoice (" + inv.length + " items)</label>" : "") + "</div>";
     var body;
-    var askPdf = !useInv && p.rec.totalIn > 0 && !p.readOnly ? '<div class="msg warn"><b>This report has purchases (' + num.format(p.rec.totalIn) + " bottles in StockIn).</b> Upload the eBevco invoice PDFs for this delivery in the \"Upload eBevco invoices\" tile; this check updates by itself." + (anySrc ? " Until then it compares with the order." : "") + "</div>" : "";
-    if (!anySrc) body = p.rec.totalIn ? "" : '<div class="msg ok">No purchases in this file.</div>';
+    var askPdf = p.rec.needPdf ? '<div class="msg warn"><b>This report has purchases (' + num.format(p.rec.totalIn) + " bottles in StockIn).</b> Upload the eBevco invoice PDFs for this delivery in the \"Upload eBevco invoices\" tile; the check runs by itself once they're in. Saving waits for them.</div>" : "";
+    if (!anySrc) body = "";
     else if (!bad.length) body = '<div class="msg ok"><b>Purchases match exactly.</b> StockIn equals ' + esc(srcNames.join(" + ")) + " for every item.</div>";
     else body = '<div class="msg err"><b>' + bad.length + " purchase line" + (bad.length > 1 ? "s don't" : " doesn't") + " match " + esc(srcNames.join(" + ")) + ".</b>" +
       (swaps.length ? "<br>Looks swapped: " + swaps.map(esc).join("; ") + "." : "") +
@@ -5341,7 +5341,8 @@
     var shortHtml = shorts.length ? '<div class="msg warn"><b>Invoices differ from the order on ' + shorts.length + " item" + (shorts.length > 1 ? "s" : "") + "</b> (short supply is refunded to the eBevco wallet; this doesn't block saving):" +
       '<div class="warn-list">' + shorts.map(function (x) { return esc(x.name) + ": ordered " + num.format(x.o) + ", invoiced " + num.format(x.d) + " btl" + (x.d < x.o ? " (short " + num.format(x.o - x.d) + ")" : " (more than ordered)"); }).join("<br>") + "</div></div>" : "";
     var autoHtml = auto.length ? '<div class="muted rec-auto">Matched by size and MRP: ' + auto.map(function (ln) { return esc(ln.brand + " " + ln.ml + " → " + ln.item); }).join("; ") + ". Saved as matches when you save the report.</div>" : "";
-    var ack = bad.length ? '<label class="rec-ack"><input type="checkbox" id="rec-ack"' + (p.recAck ? " checked" : "") + "> I've checked these differences; save anyway</label>" : "";
+    var ack = bad.length ? '<label class="rec-ack"><input type="checkbox" id="rec-ack"' + (p.recAck ? " checked" : "") + "> I've checked these differences; save anyway</label>" :
+      p.rec.needPdf ? '<label class="rec-ack"><input type="checkbox" id="rec-ack"' + (p.recAck ? " checked" : "") + "> Save without the invoices (purchases won't be checked)</label>" : "";
     var errs = (p.invErrs || []).length ? '<div class="msg err">' + p.invErrs.map(esc).join("<br>") + "</div>" : "";
     // Money: the order's amount against what was invoiced; short supply comes back to the eBevco wallet
     var ordAmt = open.filter(function (o) { return p.recSel["i" + o.id] && o.draft_amount; }).reduce(function (a, o) { return a + Number(o.draft_amount); }, 0);
@@ -5349,7 +5350,7 @@
     var moneyHtml = useInv && ordAmt ? '<div class="msg ' + (ordAmt - invAmt > 1 ? "warn" : "ok") + '"><b>Money:</b> order ' + inr.format(ordAmt) + " · invoiced " + inr.format(invAmt) +
       (ordAmt - invAmt > 1 ? " · <b>" + inr.format(ordAmt - invAmt) + "</b> should come back to the eBevco wallet for the short supply" : invAmt - ordAmt > 1 ? " · invoiced " + inr.format(invAmt - ordAmt) + " more than the order" : " · nothing due back") + "</div>" : "";
     p.rec.money = { order: ordAmt, invoiced: invAmt };
-    return '<div class="rec"><h4>Purchase check</h4><div class="muted">StockIn in this file ' + (useInv ? "against the eBevco invoices" : "against the order") + ".</div>" + errs + askPdf + invBlock + pickHtml + body + ack + autoHtml + shortHtml + moneyHtml + (p.readOnly ? "" : ordPick) + "</div>";
+    return '<div class="rec"><h4>Purchase check</h4><div class="muted">StockIn in this file against the eBevco invoices.</div>' + errs + askPdf + invBlock + pickHtml + body + ack + autoHtml + shortHtml + moneyHtml + (p.readOnly ? "" : ordPick) + "</div>";
   }
 
   async function renderPending() {
@@ -5393,7 +5394,7 @@
     var exists = await sb.from("stock_reports").select("report_date").eq("report_date", p.date).maybeSingle();
     var replacing = !exists.error && exists.data;
     var locked = replacing && isFrozen(p.date);
-    var recHtml = await purchaseCheck(p), recBlock = p.rec.unmatched.length > 0 || (p.rec.bad.length > 0 && !p.recAck);
+    var recHtml = await purchaseCheck(p), recBlock = p.rec.unmatched.length > 0 || ((p.rec.bad.length > 0 || p.rec.needPdf) && !p.recAck);
 
     pv.innerHTML =
       '<label>Report date <input type="date" id="pv-date" value="' + p.date + '"></label>' +
