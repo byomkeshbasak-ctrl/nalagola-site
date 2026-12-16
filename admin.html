@@ -5236,12 +5236,20 @@
       invs.length ? sb.from("bevco_invoices").select("invoice_no,report_date").in("invoice_no", invs.map(function (x) { return x.invoice_no; })) : Promise.resolve({ data: [] })
     ]);
     var open = q[0].data || [], inv = q[1].data || [], rev = {}, used = {};
+    // No StockIn and no invoices for the day: nothing was bought, so there is nothing to check
+    if (!Object.keys(got).length && !invs.length) {
+      p.rec = { open: open, inv: inv.length, rows: [], bad: [], unmatched: [], src: [], anySrc: false, useInv: false, invUsed: [], shorts: [], totalIn: 0, money: { order: 0, invoiced: 0 } };
+      p.recAck = false; p.recSel = {};
+      return '<div class="rec"><h4>Purchase check</h4><div class="msg ok">No purchases in this file, so there is nothing to check against an order.</div></div>';
+    }
     (q[2].data || []).forEach(function (x) { rev[x.brand + "|" + Number(x.ml) + "|" + Number(x.mrp)] = x.item_name; });
     (q[3].data || []).forEach(function (x) { if (x.report_date && x.report_date !== p.date) used[x.invoice_no] = x.report_date; });
     if (!p.recSel) {
       p.recSel = {};
       var due = open.filter(function (o) { return !o.pickup || o.pickup <= p.date; });
-      if (due.length) p.recSel["i" + due[0].id] = true;
+      // only pick an order when the file actually has purchases
+      if (!Object.keys(got).length) {}
+      else if (due.length) p.recSel["i" + due[0].id] = true;
       else if (!invs.length && inv.length && Object.keys(got).length) p.recSel.inv = true;
     }
     // what was ordered (ticked orders and/or the Final invoice)
