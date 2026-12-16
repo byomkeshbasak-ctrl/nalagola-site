@@ -337,6 +337,27 @@
   .checks .go { background: none; border: 0; color: var(--gold); text-decoration: underline; cursor: pointer; font-size: 0.82rem; padding: 0; }
   .tag.bad { color: var(--red); border-color: rgba(239, 143, 143, 0.45); cursor: pointer; }
   .tag.ok { color: var(--green); border-color: rgba(127, 207, 154, 0.4); }
+  /* Customer dues ledger */
+  .due-led { table-layout: fixed; width: 100%; border-collapse: separate; border-spacing: 0 4px; }
+  .due-led col.c-date { width: 30%; } .due-led col.c-amt { width: 22%; } .due-led col.c-bal { width: 22%; } .due-led col.c-type { width: 14%; } .due-led col.c-act { width: 12%; }
+  .due-led thead th { font-size: 0.72rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; padding: 6px 14px; border: 0; }
+  .due-led td { padding: 11px 14px; border: 0; vertical-align: middle; }
+  .due-led tbody tr td:first-child { border-radius: 10px 0 0 10px; } .due-led tbody tr td:last-child { border-radius: 0 10px 10px 0; }
+  .due-led tr.due-col td { background: rgba(127, 207, 154, 0.09); }
+  .due-led tr.due-col td:first-child { box-shadow: inset 3px 0 0 var(--green); }
+  .due-led tr.due-cr td { background: rgba(232, 194, 122, 0.09); }
+  .due-led tr.due-cr td:first-child { box-shadow: inset 3px 0 0 var(--amber); }
+  .due-led tr.due-col:hover td { background: rgba(127, 207, 154, 0.12); } .due-led tr.due-cr:hover td { background: rgba(232, 194, 122, 0.12); }
+  .due-led .due-amt { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .due-led tr.due-col .due-amt { color: var(--green); } .due-led tr.due-cr .due-amt { color: var(--amber); }
+  .due-led .due-bal { font-variant-numeric: tabular-nums; font-weight: 700; }
+  .due-led .due-note { display: block; font-size: 0.76rem; color: var(--muted); margin-top: 2px; }
+  .due-led .tag { font-size: 0.7rem; padding: 2px 8px; white-space: nowrap; }
+  .due-led td.actions { text-align: right; white-space: nowrap; }
+  .due-led td.actions .icon-btn { font-size: 0.74rem; padding: 2px 4px; opacity: .6; }
+  .due-led tr:hover td.actions .icon-btn { opacity: 1; }
+  .due-led tr.bf td { background: rgba(255,255,255,0.02); }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   /* Indent */
   .ind-sum { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
   .ind-sum div { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
@@ -3375,14 +3396,17 @@
             '<div><span class="l">Credit given</span><span class="a warn">' + inr2.format(given) + "</span></div>" +
             '<div><span class="l">Collected</span><span class="a ok">' + inr2.format(got) + "</span></div>" +
             '<div><span class="l">Balance on ' + fmtLong(to) + '</span><span class="a">' + inr2.format(after) + "</span></div></div>" +
-            '<table class="sub-table"><thead><tr><th>Date</th><th>Type</th><th class="num">Amount</th><th class="num">Balance</th><th>Note</th><th></th></tr></thead><tbody>' +
-            (inRange.length ? "" : '<tr><td colspan="6" class="empty">No entries in this period.</td></tr>') +
+            '<table class="sub-table due-led"><colgroup><col class="c-date"><col class="c-amt"><col class="c-bal"><col class="c-type"><col class="c-act"></colgroup>' +
+            '<thead><tr><th>Date</th><th class="num">Amount</th><th class="num">Balance</th><th>Type</th><th class="act-h"><span class="sr-only">Actions</span></th></tr></thead><tbody>' +
+            (inRange.length ? "" : '<tr><td colspan="5" class="empty">No entries in this period.</td></tr>') +
             inRange.map(function (d) {
-              return "<tr><td>" + fmtLong(d.entry_date) + "</td><td>" + (d.entry_type === "credit" ? '<span class="tag warn">Credit given</span>' : '<span class="tag ok">Collected</span>') +
-                '</td><td class="num">' + inr2.format(d.amount) + '</td><td class="num"><b>' + inr2.format(runBal[d.id]) + "</b></td><td>" + esc(d.note) + '</td><td class="actions"><button class="icon-btn" data-dedit="' + d.id +
-                '">Edit</button><button class="icon-btn del" data-ddel="' + d.id + '">Delete</button></td></tr>';
+              var cr = d.entry_type === "credit";
+              return '<tr class="' + (cr ? "due-cr" : "due-col") + '"><td>' + fmtLong(d.entry_date) + (d.note ? '<span class="due-note">' + esc(d.note) + "</span>" : "") +
+                '</td><td class="num due-amt">' + (cr ? "+ " : "− ") + inr2.format(d.amount) + '</td><td class="num due-bal">' + inr2.format(runBal[d.id]) +
+                "</td><td>" + (cr ? '<span class="tag warn">Credit given</span>' : '<span class="tag ok">Collected</span>') +
+                '</td><td class="actions"><button class="icon-btn" data-dedit="' + d.id + '">Edit</button><button class="icon-btn del" data-ddel="' + d.id + '">Delete</button></td></tr>';
             }).join("") +
-            (from <= START_DATE ? '<tr class="bf"><td>' + fmtLong(START_DATE) + '</td><td><span class="tag">Opening balance</span></td><td class="num">' + openCell + '</td><td class="num"><b>' + inr2.format(c.opening || 0) + "</b></td><td></td><td></td></tr>" : "") +
+            (from <= START_DATE ? '<tr class="bf"><td>' + fmtLong(START_DATE) + '</td><td class="num">' + openCell + '</td><td class="num due-bal">' + inr2.format(c.opening || 0) + '</td><td><span class="tag">Opening balance</span></td><td></td></tr>' : "") +
             "</tbody></table></td></tr>";
         }
         return row;
