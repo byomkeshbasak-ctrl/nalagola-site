@@ -1032,6 +1032,7 @@
       <button class="tab" role="tab" id="tab-indent" aria-controls="pane-indent" data-tab="indent" aria-selected="false">Indent</button>
       <button class="tab" role="tab" id="tab-bar" aria-controls="pane-bar" data-tab="bar" aria-selected="false">Bar counter</button>
       <button class="tab" role="tab" id="tab-stmt" aria-controls="pane-stmt" data-tab="stmt" aria-selected="false">Stock statement</button>
+      <button class="tab" role="tab" id="tab-itax" aria-controls="pane-itax" data-tab="itax" aria-selected="false">Income Tax statements</button>
     </nav>
 
     <!-- ===== Monthly dashboard ===== -->
@@ -1283,6 +1284,9 @@
         <h3 class="stm-h">By sub-category <button type="button" class="ghost" id="stm-lockall" hidden style="margin-left:10px;font-size:0.78rem;padding:4px 10px"></button></h3>
         <div class="table-wrap" role="region" aria-label="Stock by sub-category" tabindex="0"><table id="stm-grp" class="stm-t"></table></div>
       </div>
+    </section>
+    <section id="pane-itax" role="tabpanel" aria-labelledby="tab-itax" hidden>
+      <div class="card"><h2>Income Tax statements</h2><p class="muted">Nothing here yet.</p></div>
     </section>
 
     <!-- ===== Bar counter ===== -->
@@ -1655,6 +1659,7 @@
     $("pane-indent").hidden = tab !== "indent";
     $("pane-bar").hidden = tab !== "bar";
     $("pane-stmt").hidden = tab !== "stmt";
+    $("pane-itax").hidden = tab !== "itax";
     if (tab === "bar") renderBar();
     if (tab === "stmt") loadStatement();
     if (tab === "indent") loadIndent();
