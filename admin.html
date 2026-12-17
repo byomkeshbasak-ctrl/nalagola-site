@@ -372,6 +372,15 @@
   .stm-controls label { display: grid; gap: 4px; font-size: 0.76rem; color: var(--muted); }
   .stm-controls input { padding: 8px 10px; font-size: 0.88rem; }
   .stm-h { margin: 18px 0 8px; font-size: 0.95rem; }
+  .ep-img { height: 42px; border-radius: 6px; background: #fff; min-width: 120px; }
+  #ep-out { margin-top: 10px; }
+  .ep-t { margin-bottom: 10px; }
+  .ep-t tr.ep-bad td { background: rgba(232, 120, 120, 0.08); }
+  .ep-t tr.ep-bad td:first-child { box-shadow: inset 3px 0 0 var(--red); }
+  .ep-t .ep-d { color: var(--red); font-weight: 700; }
+  .ep-why { display: block; font-size: 0.74rem; color: var(--red); margin-top: 2px; }
+  .ep-name { display: block; font-size: 0.76rem; color: var(--muted); }
+  .ep-pick .rec-pick { margin-top: 6px; } .ep-pick select { max-width: 100%; }
   /* eAbgari daily report */
   .exb { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 4px 0 14px; }
   .exb-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
@@ -1283,6 +1292,28 @@
         <div class="table-wrap" role="region" aria-label="Stock by category" tabindex="0"><table id="stm-type" class="stm-t"></table></div>
         <h3 class="stm-h">By sub-category <button type="button" class="ghost" id="stm-lockall" hidden style="margin-left:10px;font-size:0.78rem;padding:4px 10px"></button></h3>
         <div class="table-wrap" role="region" aria-label="Stock by sub-category" tabindex="0"><table id="stm-grp" class="stm-t"></table></div>
+        <h3 class="stm-h">ePos Mismatch</h3>
+        <div class="exb ep" id="ep">
+          <div class="exb-head">
+            <strong>Item-wise sales against ePos</strong><span class="st" id="ep-st">Checking…</span>
+            <label class="exb-dt">From <input type="date" id="ep-from"></label>
+            <label class="exb-dt">To <input type="date" id="ep-to"></label>
+            <button class="primary" type="button" id="ep-in">Log in to ePos</button>
+            <button class="primary" type="button" id="ep-run" hidden>Check ePos</button>
+          </div>
+          <form id="ep-login" hidden autocomplete="on">
+            <div class="row">
+              <label>User ID <input id="ep-user" name="username" autocomplete="username" required></label>
+              <label>Password <input id="ep-pw" name="password" type="password" required autocomplete="current-password"></label>
+              <label>Captcha <span class="row" style="gap:8px;align-items:center"><img id="ep-img" class="ep-img" alt="Loading the captcha…"><button type="button" class="link-btn" id="ep-newcap">new picture</button><input id="ep-cap" maxlength="8" style="width:100px" autocomplete="off" required></span></label>
+              <button class="primary" type="submit" id="ep-go">Log in</button>
+              <button class="ghost" type="button" id="ep-cancel">Cancel</button>
+            </div>
+            <p class="note">Same user ID and password as eAbgari. The password goes to ePos for this login only and isn't saved; the session is kept until ePos ends it.</p>
+            <p class="msg err" id="ep-lerr" hidden></p>
+          </form>
+          <div id="ep-out"><p class="hint">Log in, pick the dates (this month so far by default) and press Check ePos. Items whose bottles or amount differ from ePos are listed here.</p></div>
+        </div>
       </div>
     </section>
     <section id="pane-itax" role="tabpanel" aria-labelledby="tab-itax" hidden>
@@ -1661,7 +1692,7 @@
     $("pane-stmt").hidden = tab !== "stmt";
     $("pane-itax").hidden = tab !== "itax";
     if (tab === "bar") renderBar();
-    if (tab === "stmt") loadStatement();
+    if (tab === "stmt") loadStatement().then(epInit);
     if (tab === "indent") loadIndent();
     if (tab === "items") loadOrders();
     if (LEDGERS[tab]) { renderForm(); renderLedger(); }
@@ -4637,6 +4668,166 @@
     } catch (e) { ex.busy = false; exShow(); $("exb-t").innerHTML = '<tr><td class="empty">' + esc(String(e.message || e)) + "</td></tr>"; }
   }
   $("exb-upd").addEventListener("click", function () { if (!ex.busy) exRun(); });
+  // ---------- ePos Mismatch: ePos brand + measure rows against our item-wise sales ----------
+  // ePos names are WBSBCL's full brand names (as on eBevco); gift-pack variants count as the same item.
+  var epNb = function (b) { return String(b || "").replace(/[\s\-–(]*\(?\s*(free\s+)?gift\s*pack\s*\)?\s*$/i, "").replace(/\s+/g, " ").trim(); };
+  var epKey = function (b, ml) { return epNb(b).toLowerCase().replace(/['’.]/g, "") + "|" + Number(ml); };
+  function epMatch(ep, ours, bmap, saved, force) {
+    force = force || {};
+    var byKey = {}; (bmap || []).forEach(function (m) { byKey[epKey(m.brand, m.ml)] = cleanName(m.item_name); });
+    var sv = {}; (saved || []).forEach(function (m) { sv[m.epos_brand + "|" + Number(m.ml)] = cleanName(m.item_name); });
+    var items = {}; ours.forEach(function (o) { items[o.key] = o; });
+    var rows = ep.map(function (e) {
+      var price = e.bottles ? Math.round(e.amount / e.bottles * 100) / 100 : null, r = { e: e, price: price, item: null, how: null, cands: [] };
+      var f = force[e.brand + "|" + e.ml], s = !f && sv[e.brand + "|" + e.ml];
+      if (s === "(NOT OURS)") { r.how = "ignored"; return r; }
+      if (s) { r.item = s; r.how = "saved"; return r; }
+      var k = !f && byKey[epKey(e.brand, e.ml)]; if (k) { r.item = k; r.how = "eBevco"; return r; }
+      var c = ours.filter(function (o) { return o.ml === e.ml; }).map(function (o) {
+        var sc = bvScore(o.name, epNb(e.brand)), mrp = price != null && o.mrps.some(function (m) { return Math.abs(m - price) < 0.01; });
+        return { o: o, sc: sc + (mrp ? 2 : 0), mrp: mrp };
+      }).sort(function (a, b) { return b.sc - a.sc || (b.mrp - a.mrp); });
+      r.cands = c;
+      // clear lead on the name, or a smaller lead where only the leader has ePos's selling price as its MRP
+      if (!f && c.length && c[0].sc >= 3 && (c.length < 2 || c[1].sc <= c[0].sc - 2 || (c[1].sc < c[0].sc && c[0].mrp && !c[1].mrp))) { r.item = c[0].o.key; r.how = "auto"; }
+      return r;
+    });
+    // add up per item (several ePos rows can be one of our items, e.g. a gift pack)
+    var res = {};
+    ours.forEach(function (o) { res[o.key] = { key: o.key, name: o.name, ml: o.ml, type: o.type, ours: o.bottles, oursAmt: o.amount, ep: 0, epAmt: 0, epBl: 0, eps: [] }; });
+    rows.forEach(function (r) {
+      if (!r.item) return;
+      var x = res[r.item] || (res[r.item] = { key: r.item, name: r.item, ml: r.e.ml, type: r.e.liquor, ours: 0, oursAmt: 0, ep: 0, epAmt: 0, epBl: 0, eps: [] });
+      x.ep += r.e.bottles; x.epAmt += r.e.amount; x.epBl += r.e.bl; x.eps.push(r);
+    });
+    var list = Object.keys(res).map(function (k) { var x = res[k]; x.diff = x.ep - x.ours; x.amtDiff = Math.round((x.epAmt - x.oursAmt) * 100) / 100; x.bad = Math.abs(x.diff) > 0.001 || Math.abs(x.amtDiff) > 0.5; return x; });
+    return { items: list, unmatched: rows.filter(function (r) { return !r.item && r.how !== "ignored"; }), rows: rows };
+  }
+  // ePos session, check and screen. ePos is only read; nothing is entered there.
+  var ep = { connected: false, user: "", busy: false, data: null, sales: null, bmap: [], saved: [], res: null, inited: false, re: {} };
+  async function epCall(body) {
+    var r = await sb.functions.invoke("epos", { body: body });
+    var d = r.data;
+    if ((!d || d.error) && r.error && r.error.context && r.error.context.json) { try { d = await r.error.context.json(); } catch (e) {} }
+    return d || { error: (r.error && r.error.message) || "No answer from the server" };
+  }
+  function epShow() {
+    $("ep-st").className = "st" + (ep.connected ? " on" : "");
+    $("ep-st").textContent = ep.connected ? "Connected to ePos as " + ep.user : (ep.msg ? ep.msg + ". " : "") + "Not connected";
+    $("ep-in").hidden = ep.connected; $("ep-in").disabled = ep.busy;
+    $("ep-run").hidden = !ep.connected; $("ep-run").disabled = ep.busy;
+    $("ep-run").textContent = ep.busy ? "Checking…" : "Check ePos";
+  }
+  async function epInit() {
+    if (!$("ep-from").value && stm.latest) { $("ep-from").value = stmMonthStart(stm.latest); $("ep-to").value = stm.latest; }
+    if (ep.inited) return; ep.inited = true;
+    var d = await epCall({ action: "status" });
+    ep.connected = !!d.connected; ep.user = d.user || ""; ep.msg = d.expired ? "Session ended" : ""; epShow();
+  }
+  async function epCaptcha() {
+    $("ep-login").hidden = false; $("ep-lerr").hidden = true; $("ep-cap").value = ""; $("ep-img").removeAttribute("src"); $("ep-img").alt = "Loading the captcha…";
+    var d = await epCall({ action: "captcha" });
+    if (d.error) { $("ep-lerr").textContent = d.error; $("ep-lerr").hidden = false; return; }
+    $("ep-img").src = d.image; $("ep-img").alt = "ePos captcha";
+    if (!$("ep-user").value && d.user) $("ep-user").value = d.user;
+    ($("ep-user").value ? ($("ep-pw").value ? $("ep-cap") : $("ep-pw")) : $("ep-user")).focus();
+  }
+  $("ep-in").addEventListener("click", function () { if (!ep.busy) epCaptcha(); });
+  $("ep-newcap").addEventListener("click", epCaptcha);
+  $("ep-cancel").addEventListener("click", function () { $("ep-login").hidden = true; $("ep-pw").value = ""; });
+  $("ep-login").addEventListener("submit", async function (e) {
+    e.preventDefault(); if (ep.busy) return;
+    ep.busy = true; $("ep-go").disabled = true; $("ep-go").textContent = "Logging in…"; $("ep-lerr").hidden = true;
+    var d = await epCall({ action: "login", user: $("ep-user").value.trim(), password: $("ep-pw").value, captcha: $("ep-cap").value.trim() });
+    ep.busy = false; $("ep-go").disabled = false; $("ep-go").textContent = "Log in";
+    if (d.error) { $("ep-lerr").textContent = d.error; $("ep-lerr").hidden = false; if (d.expired) epCaptcha(); return; }
+    $("ep-pw").value = ""; $("ep-login").hidden = true;
+    ep.connected = true; ep.user = d.user; ep.msg = ""; epShow();
+    toast("Login successful. Connected to ePos.");
+  });
+  // Our item-wise sales for the same days, one entry per item (several MRPs add up)
+  function epOurs() {
+    var agg = {};
+    (ep.sales || []).forEach(function (r) {
+      var k = cleanName(r.item_name), o = agg[k] || (agg[k] = { key: k, name: r.item_name, ml: lineSize(r), type: STM_TYPE[stmGroup(r)] || "FL", mrps: [], bottles: 0, amount: 0 });
+      o.mrps.push(Number(r.mrp)); o.bottles += Number(r.bottles) || 0; o.amount += Number(r.amount) || 0;
+    });
+    return Object.keys(agg).map(function (k) { return agg[k]; });
+  }
+  async function epRun() {
+    var from = $("ep-from").value, to = $("ep-to").value;
+    if (!from || !to || from > to) { toast("Pick the From and To dates."); return; }
+    ep.busy = true; epShow(); $("ep-out").innerHTML = '<p class="muted">Reading ePos (FL, Beer and IML) and your stock reports for ' + esc(fmtDate(from) + " to " + fmtDate(to)) + "…</p>";
+    try {
+      var q = await Promise.all([epCall({ action: "summary", from: from, to: to }), sb.rpc("epos_sales", { d1: from, d2: to }), sb.from("bevco_map").select("item_name,brand,ml"), sb.from("epos_map").select("*"),
+        sb.from("stock_reports").select("report_date").gte("report_date", from).lte("report_date", to)]);
+      var d = q[0];
+      if (d.session === false) { ep.connected = false; ep.msg = "Session ended"; }
+      if (d.error) throw new Error(d.error);
+      if (q[1].error) throw new Error(q[1].error.message);
+      ep.data = d; ep.sales = q[1].data || []; ep.bmap = q[2].data || []; ep.saved = q[3].data || []; ep.days = (q[4].data || []).length; ep.from = from; ep.to = to;
+      epRender();
+    } catch (e) { $("ep-out").innerHTML = '<p class="msg err">' + esc(String(e.message || e)) + "</p>"; }
+    ep.busy = false; epShow();
+  }
+  $("ep-run").addEventListener("click", function () { if (!ep.busy) epRun(); });
+  function epRender() {
+    var ours = epOurs(), saved = ep.saved.slice();
+    // a row the owner chose to re-match is treated as unmatched until picked
+    var res = epMatch(ep.data.rows, ours, ep.bmap, saved, ep.re);
+    ep.res = res;
+    var bad = res.items.filter(function (x) { return x.bad; }).sort(function (a, b) { return Math.abs(b.diff) - Math.abs(a.diff) || a.name.localeCompare(b.name); });
+    var okN = res.items.length - bad.length, f0 = function (v) { return num.format(Math.round(v * 100) / 100); };
+    // category totals: ePos's own totals against ours
+    var tot = { FL: { b: 0, l: 0, a: 0 }, BEER: { b: 0, l: 0, a: 0 }, IML: { b: 0, l: 0, a: 0 } };
+    ours.forEach(function (o) { var t = tot[o.type] || tot.FL; t.b += o.bottles; t.l += o.bottles * o.ml / 1000; t.a += o.amount; });
+    var catRows = [["FL", "Foreign Liquor"], ["BEER", "Beer"], ["IML", "India Made Liquor"]].map(function (c) {
+      var e = (ep.data.totals || {})[c[0]] || { bottles: 0, bl: 0, amount: 0 }, o = tot[c[0]], db = e.bottles - o.b, da = e.amount - o.a, off = Math.abs(db) > 0.001 || Math.abs(da) > 0.5;
+      return "<tr" + (off ? ' class="ep-bad"' : "") + "><td>" + c[1] + '</td><td class="num">' + f0(o.b) + '</td><td class="num">' + f0(e.bottles) + '</td><td class="num">' + (db ? (db > 0 ? "+" : "") + f0(db) : "0") +
+        '</td><td class="num">' + num.format(Math.round(o.l * 100) / 100) + '</td><td class="num">' + num.format(e.bl) + '</td><td class="num">' + inr2.format(o.a) + '</td><td class="num">' + inr2.format(e.amount) + "</td></tr>";
+    }).join("");
+    var h = '<p class="hint">' + esc(fmtLong(ep.from) + " to " + fmtLong(ep.to)) + " · your stock reports for " + ep.days + " day" + (ep.days === 1 ? "" : "s") + " · ePos Liquor Consumption Summary</p>" +
+      '<div class="table-wrap"><table class="stm-t ep-t"><thead><tr><th>Category</th><th class="num">Ours (btl)</th><th class="num">ePos (btl)</th><th class="num">Difference</th><th class="num">Ours (BL)</th><th class="num">ePos (BL)</th><th class="num">Ours (₹)</th><th class="num">ePos (₹)</th></tr></thead><tbody>' + catRows + "</tbody></table></div>";
+    if (res.unmatched.length) {
+      h += '<div class="msg warn ep-pick"><b>Match ' + res.unmatched.length + " ePos name" + (res.unmatched.length > 1 ? "s" : "") + " to your items</b> (once; it's remembered):" + res.unmatched.map(function (u) {
+        var c = ours.filter(function (o) { return o.ml === u.e.ml; }).map(function (o) { return { o: o, sc: bvScore(o.name, epNb(u.e.brand)), mrp: u.price != null && o.mrps.some(function (m) { return Math.abs(m - u.price) < 0.01; }) }; })
+          .sort(function (a, b) { return (b.sc + 2 * b.mrp) - (a.sc + 2 * a.mrp) || a.o.name.localeCompare(b.o.name); });
+        return '<div class="rec-pick">' + esc(u.e.liquor + " · " + u.e.brand + " · " + u.e.ml + " ml · " + u.e.bottles + " btl · " + inr2.format(u.e.amount) + (u.price ? " (₹" + num.format(u.price) + " a bottle)" : "")) +
+          ' → <select data-eppick="' + esc(u.e.brand) + "|" + u.e.ml + '"><option value="">pick your item…</option>' + (function () {
+            var opt = function (x) { return '<option value="' + esc(x.o.name) + '">' + esc(x.o.name + (x.mrp ? " ✓ MRP" : "")) + "</option>"; }, like = c.filter(function (x) { return x.sc >= 2; }), rest = c.filter(function (x) { return x.sc < 2; });
+            return (like.length ? '<optgroup label="Likely matches">' + like.map(opt).join("") + "</optgroup>" : "") + '<optgroup label="' + (like.length ? "Other " : "All ") + u.e.ml + ' ml items">' + rest.map(opt).join("") + "</optgroup>";
+          })() +
+          '<option value="__none">Not one of my items</option></select></div>';
+      }).join("") + "</div>";
+    }
+    if (!bad.length) h += '<div class="msg ok"><b>ePos matches your sales for every item</b> (' + okN + " items).</div>";
+    else h += '<div class="msg err ep-sum"><b>' + bad.length + " item" + (bad.length > 1 ? "s don't" : " doesn't") + " match ePos.</b> " + okN + " other items match.</div>" +
+      '<div class="table-wrap"><table class="stm-t ep-t ep-items"><thead><tr><th>Item</th><th class="num">Size</th><th class="num">Ours (btl)</th><th class="num">ePos (btl)</th><th class="num">Difference</th><th class="num">Ours (₹)</th><th class="num">ePos (₹)</th><th>ePos name</th></tr></thead><tbody>' +
+      bad.map(function (x) {
+        var why = !x.eps.length ? "not on ePos" : !x.ours ? "sold only on ePos" : x.diff > 0 ? "ePos has " + f0(x.diff) + " more" : x.diff < 0 ? "ePos has " + f0(-x.diff) + " fewer" : "amount differs (check the MRP picked on ePos)";
+        return '<tr class="ep-bad"><td>' + esc(x.name) + '<span class="ep-why">' + esc(why) + '</span></td><td class="num">' + x.ml + '</td><td class="num">' + f0(x.ours) + '</td><td class="num">' + f0(x.ep) +
+          '</td><td class="num ep-d">' + (x.diff > 0 ? "+" : "") + f0(x.diff) + '</td><td class="num">' + inr2.format(x.oursAmt) + '</td><td class="num">' + inr2.format(x.epAmt) + "</td><td>" +
+          x.eps.map(function (r) { return '<span class="ep-name">' + esc(r.e.brand) + ' <button type="button" class="link-btn" data-epre="' + esc(r.e.brand) + "|" + r.e.ml + '">change</button></span>'; }).join("") + "</td></tr>";
+      }).join("") + "</tbody></table></div>";
+    var auto = res.rows.filter(function (r) { return r.how === "auto"; });
+    if (auto.length) h += '<p class="note">' + auto.length + " ePos name" + (auto.length > 1 ? "s were" : " was") + " matched to your items by name, size and MRP. Use \"change\" next to an ePos name above if one is wrong.</p>";
+    $("ep-out").innerHTML = h;
+  }
+  $("ep-out").addEventListener("change", async function (e) {
+    var s = e.target.closest("[data-eppick]"); if (!s || !s.value) return;
+    var i = s.dataset.eppick.lastIndexOf("|"), brand = s.dataset.eppick.slice(0, i), ml = Number(s.dataset.eppick.slice(i + 1));
+    var item = s.value === "__none" ? "(not ours)" : s.value;
+    var r = await sb.from("epos_map").upsert({ epos_brand: brand, ml: ml, item_name: item, updated_at: new Date().toISOString() });
+    if (r.error) { toast("Could not save: " + r.error.message); return; }
+    ep.saved = ep.saved.filter(function (m) { return !(m.epos_brand === brand && Number(m.ml) === ml); }).concat([{ epos_brand: brand, ml: ml, item_name: item }]);
+    delete ep.re[brand + "|" + ml]; epRender();
+  });
+  $("ep-out").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-epre]"); if (!b) return;
+    var k = b.dataset.epre, i = k.lastIndexOf("|");
+    ep.re[k] = true; ep.saved = ep.saved.filter(function (m) { return !(m.epos_brand === k.slice(0, i) && Number(m.ml) === Number(k.slice(i + 1))); });
+    epRender();
+  });
   $("exb-in").addEventListener("click", function () { if (ex.busy) return; if (ex.saved) exAsk(); else exFull(""); });
 
   // ---------- eBevco (WBSBCL indents): same user ID and password as eAbgari, its own session ----------
