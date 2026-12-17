@@ -1774,7 +1774,7 @@
 
       <div class="ct-grid">
         <section class="card ct-wide" aria-labelledby="ct-eq-h">
-          <div class="chart-h"><h3 id="ct-eq-h">Book value vs Nifty 500 TRI</h3><span class="ct-key"><i style="background:var(--gold)"></i>Book <i style="background:#8fa8e0"></i>Nifty 500 TRI (approx.), same ₹ start</span></div>
+          <div class="chart-h"><h3 id="ct-eq-h">Invested value vs Nifty 500 TRI</h3><span class="ct-key"><i style="background:var(--gold)"></i>Your buys <i style="background:#8fa8e0"></i>Same buys in Nifty 500 TRI (approx.) <i style="background:var(--muted)"></i>Money put in</span></div>
           <div id="ct-eq" class="ct-chart"></div>
         </section>
         <section class="card" aria-labelledby="ct-ex-h"><div class="chart-h"><h3 id="ct-ex-h">Open positions by sector</h3></div><div id="ct-exits"></div></section>
@@ -5773,16 +5773,35 @@
     if (!from) { box.innerHTML = '<div class="ct-empty">No buys executed yet. The chart starts tracking from the day your first Kite order fills.</div>'; return; }
     if (days.length < 2) { box.innerHTML = '<div class="ct-empty">First buy on ' + fmtDate(from) + '. The line appears after two trading days.</div>'; return; }
     var W = 1100, H = 240, L = 58, R = 16, T = 12, B = 26, iw = W - L - R, ih = H - T - B, n = days.length;
-    var uv0 = days[0] && days[0].unit_value != null ? Number(days[0].unit_value) : null;
-    var bk = days.map(function (x) { return uv0 && x.unit_value != null ? start * Number(x.unit_value) / uv0 : Number(x.equity); }), nf = days.map(function (x) { return x.nifty500 && n0 ? start * Number(x.nifty500) / Number(n0.nifty500) : null; });
-    var all = bk.concat(nf.filter(function (v) { return v != null; })), mx = Math.max.apply(null, all), mn = Math.min.apply(null, all), pad = Math.max((mx - mn) * 0.12, start * 0.01);
+    // Like for like: only the money actually put into stocks. Each buy goes into the Nifty 500 TRI on its own entry day;
+    // a sold position stays in both lines at what it fetched (book) or what the TRI was worth on its exit day (index).
+    // Idle cash is left out of both, so the lines start at the first buy, not at the whole capital.
+    var triAt = function (d) { var r = null; days.forEach(function (x) { if (x.d <= d && x.nifty500) r = Number(x.nifty500); }); if (r == null) { var f = days.find(function (x) { return x.nifty500; }); r = f ? Number(f.nifty500) : null; } return r; };
+    var buys = ct.pos.map(function (p) { return { p: p, a: Number(p.qty) * Number(p.entry_price) + Number(p.cost_in || 0), t0: triAt(p.entry_date) }; });
+    var put = [], bk = [], nf = [];
+    days.forEach(function (x) {
+      var cost = 0, gone = 0, idx = 0, tN = x.nifty500 ? Number(x.nifty500) : triAt(x.d);
+      buys.forEach(function (b) {
+        if (b.p.entry_date > x.d) return;
+        cost += b.a;
+        var shut = b.p.status === "closed" && b.p.exit_date && b.p.exit_date <= x.d;
+        if (shut) gone += Number(b.p.qty) * Number(b.p.exit_price) - Number(b.p.cost_out || 0);
+        if (b.t0) idx += b.a * (shut ? triAt(b.p.exit_date) : tN) / b.t0;
+      });
+      put.push(cost); bk.push(Number(x.invested || 0) + gone); nf.push(tN ? idx : null);
+    });
+    var all = bk.concat(put, nf.filter(function (v) { return v != null; })), mx = Math.max.apply(null, all), mn = Math.min.apply(null, all), pad = Math.max((mx - mn) * 0.08, mx * 0.01);
     var top = mx + pad, bot = mn - pad, X = function (i) { return L + iw * (n === 1 ? 0.5 : i / (n - 1)); }, Y = function (v) { return T + ih * (top - v) / (top - bot); };
     var g = "";
     for (var i = 0; i <= 4; i++) { var v = top - (top - bot) * i / 4, y = Y(v); g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y + '" y2="' + y + '" stroke="var(--line)"/><text x="' + (L - 6) + '" y="' + (y + 4) + '" text-anchor="end" font-size="11" fill="var(--muted)">' + inr.format(v) + "</text>"; }
     var every = Math.max(1, Math.ceil(n / 8)), xl = days.map(function (x, i) { return i % every === 0 && (i === n - 1 || n - 1 - i >= every / 2) || i === n - 1 ? '<text x="' + X(i).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle" font-size="11" fill="var(--muted)">' + fmtDate(x.d).slice(0, 6) + "</text>" : ""; }).join("");
     var line = function (vals, col, w) { var pts = vals.map(function (v, i) { return v == null ? null : X(i).toFixed(1) + " " + Y(v).toFixed(1); }).filter(Boolean); return pts.length > 1 ? '<path d="M' + pts.join(" L") + '" fill="none" stroke="' + col + '" stroke-width="' + w + '"/>' : ""; };
-    var base = '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(start) + '" y2="' + Y(start) + '" stroke="var(--muted)" stroke-dasharray="3 4"/>';
-    box.innerHTML = '<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Book value against Nifty 500 from the start">' + g + base + line(nf, "#8fa8e0", 1.6) + line(bk, "var(--gold)", 2.2) + xl + "</svg>";
+    // money put in: a step line that rises with each buy
+    var stp = put.map(function (v, i) { return (i ? "L" + X(i).toFixed(1) + " " + Y(put[i - 1]).toFixed(1) + " " : "M") + X(i).toFixed(1) + " " + Y(v).toFixed(1); }).join(" ");
+    var base = '<path d="' + stp + '" fill="none" stroke="var(--muted)" stroke-dasharray="3 4"/>';
+    var li = n - 1, lab = function (v, col, dy) { return '<text x="' + (W - R) + '" y="' + (Y(v) + dy).toFixed(1) + '" text-anchor="end" font-size="11" fill="' + col + '">' + inr.format(v) + "</text>"; };
+    box.innerHTML = '<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Value of the money put into stocks against the same buys in the Nifty 500 TRI">' + g + base + line(nf, "#8fa8e0", 1.6) + line(bk, "var(--gold)", 2.2) + xl +
+      lab(bk[li], "var(--gold)", bk[li] >= (nf[li] || 0) ? -6 : 14) + (nf[li] != null ? lab(nf[li], "#8fa8e0", nf[li] > bk[li] ? -6 : 14) : "") + "</svg>";
   }
   $("ct-run").addEventListener("click", async function () {
     var b = this; b.disabled = true; b.textContent = "Refreshing…";
