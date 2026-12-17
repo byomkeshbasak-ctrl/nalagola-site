@@ -1085,7 +1085,7 @@
             <button class="primary" id="exp-add" type="button" hidden>Add expense</button>
           </div>
           <div class="fbar" id="sx-fbar" hidden><label>Category <select data-f="cat"></select></label><label>From <input type="date" data-f="from"></label><label>To <input type="date" data-f="to"></label><label>Sort <select data-f="sort"><option value="date-desc">Newest first</option><option value="date-asc">Oldest first</option><option value="amount-desc">Highest total first</option><option value="amount-asc">Lowest total first</option></select></label><button class="ghost" type="button" data-f="clear" hidden>Clear filters</button><span class="fbar-n"></span></div>
-          <div class="fbar" id="si-fbar" hidden><label>Type <select data-f="cat"></select></label><label>From <input type="date" data-f="from"></label><label>To <input type="date" data-f="to"></label><label>Sort <select data-f="sort"><option value="date-desc">Newest first</option><option value="date-asc">Oldest first</option><option value="amount-desc">Highest amount first</option><option value="amount-asc">Lowest amount first</option><option value="cat-asc">Type A–Z</option><option value="cat-desc">Type Z–A</option><option value="src-asc">From A–Z</option><option value="src-desc">From Z–A</option></select></label><button class="ghost" type="button" data-f="clear" hidden>Clear filters</button><span class="fbar-n"></span></div>
+          <div class="fbar" id="si-fbar" hidden><label>Type <select data-f="cat"></select></label><label>From <select data-f="src"></select></label><label>Date from <input type="date" data-f="from"></label><label>Date to <input type="date" data-f="to"></label><label>Sort <select data-f="sort"><option value="date-desc">Newest first</option><option value="date-asc">Oldest first</option><option value="amount-desc">Highest amount first</option><option value="amount-asc">Lowest amount first</option><option value="cat-asc">Type A–Z</option><option value="cat-desc">Type Z–A</option><option value="src-asc">From A–Z</option><option value="src-desc">From Z–A</option></select></label><button class="ghost" type="button" data-f="clear" hidden>Clear filters</button><span class="fbar-n"></span></div>
           <div class="table-wrap" role="region" aria-label="Entries for the selected period" tabindex="0"><table id="entry-table" aria-label="Entries for the selected period"></table></div>
         </div>
       </div>
@@ -6130,9 +6130,9 @@
 
   // ---- Sort & filter for the expense / income tables ----
   var TF = {};
-  function tfState(k) { return TF[k] || (TF[k] = { cat: "", from: "", to: "", sort: "date-desc" }); }
+  function tfState(k) { return TF[k] || (TF[k] = { cat: "", src: "", from: "", to: "", sort: "date-desc" }); }
   function tfEnd(m) { return m + "-" + String(new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate()).padStart(2, "0"); }
-  function tfActive(k) { var f = tfState(k); return !!(f.cat || f.from || f.to); }
+  function tfActive(k) { var f = tfState(k); return !!(f.cat || f.src || f.from || f.to); }
   // rows: everything in the period; o: { cat(r), date(r), lo, hi }
   function tfApply(k, rows, o) {
     var f = tfState(k), bar = document.getElementById(k + "-fbar");
@@ -6148,8 +6148,17 @@
       // any date since tracking began can be picked; a date outside the month shown switches the view to Overall (tfBind)
       ["from", "to"].forEach(function (n) { var i = bar.querySelector('[data-f="' + n + '"]'); i.min = START_DATE; i.max = ""; i.value = f[n]; });
       bar.querySelector('[data-f="sort"]').value = f.sort;
+      // who paid (Other income): the names in the rows that pass the Type filter
+      var ss = bar.querySelector('[data-f="src"]');
+      if (ss && o.src) {
+        var sn = {}; rows.forEach(function (r) { if (f.cat && o.cat(r) !== f.cat) return; var v = (o.src(r) || "").trim(); if (v) sn[v] = 1; });
+        var srcs = Object.keys(sn).sort(function (a, b) { return a.localeCompare(b); });
+        if (f.src && srcs.indexOf(f.src) < 0) srcs.unshift(f.src);
+        ss.innerHTML = '<option value="">Everyone</option>' + srcs.map(function (c) { return '<option value="' + esc(c) + '">' + esc(c) + "</option>"; }).join("");
+        ss.value = f.src;
+      }
     }
-    var out = rows.filter(function (r) { var d = o.date(r); return (!f.cat || o.cat(r) === f.cat) && (!f.from || d >= f.from) && (!f.to || d <= f.to); });
+    var out = rows.filter(function (r) { var d = o.date(r); return (!f.cat || o.cat(r) === f.cat) && (!f.src || !o.src || (o.src(r) || "").trim() === f.src) && (!f.from || d >= f.from) && (!f.to || d <= f.to); });
     if (bar) {
       bar.querySelector('[data-f="clear"]').hidden = !tfActive(k);
       bar.querySelector(".fbar-n").textContent = tfActive(k) ? "Showing " + out.length + " of " + rows.length + (rows.length === 1 ? " entry" : " entries") : "";
@@ -6178,7 +6187,7 @@
       if ((n === "from" || n === "to") && f[n] && state.ledView !== "all" && f[n].slice(0, 7) !== state.month) { var ov = document.querySelector('#led-view [data-view="all"]'); if (ov) { ov.click(); return; } }
       redraw();
     });
-    bar.addEventListener("click", function (e) { if (e.target.getAttribute("data-f") !== "clear") return; f.cat = f.from = f.to = ""; redraw(); });
+    bar.addEventListener("click", function (e) { if (e.target.getAttribute("data-f") !== "clear") return; f.cat = f.src = f.from = f.to = ""; redraw(); });
     table.addEventListener("click", function (e) {
       var th = e.target.closest("th[data-sortk]"); if (!th) return;
       var sk = th.getAttribute("data-sortk").split(":"); if (sk[0] !== k) return;
@@ -6246,7 +6255,7 @@
     var allRows = ledRows("income"), tbl = $("entry-table"), b = ledBounds();
     $("list-title").textContent = "Other income, " + ledPeriod();
     $("si-fbar").hidden = !allRows.length;
-    var rows = tfApply("si", allRows, { cat: function (r) { return r.category; }, date: function (r) { return r.income_date; }, lo: b.lo, hi: b.hi });
+    var rows = tfApply("si", allRows, { cat: function (r) { return r.category; }, src: function (r) { return r.source; }, date: function (r) { return r.income_date; }, lo: b.lo, hi: b.hi });
     $("list-total").textContent = inr2.format(sum(rows));
     if (!allRows.length) { state.ledShown = []; tbl.innerHTML = '<tr><td class="empty">No other income recorded ' + (state.ledView === "all" ? "yet" : "for this month yet") + ".</td></tr>"; return; }
     if (!rows.length) { state.ledShown = []; tbl.innerHTML = '<tr><td class="empty">No income matches these filters.</td></tr>'; return; }
