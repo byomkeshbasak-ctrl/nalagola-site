@@ -4539,8 +4539,9 @@
   $("exb-acct").addEventListener("click", function () { exFull(""); });
   $("exb-forget").addEventListener("click", async function () { await exCall({ action: "forget" }); ex.saved = false; ex.connected = false; exShow(); toast("Saved eAbgari login removed."); });
   // The shop's own figures for one day, in litres, from the uploaded stock report
-  async function exOurs(date) {
-    var r = await sb.rpc("stock_statement", { d1: date, d2: date });
+  function exOurs(date) { return exOurs2(date, date); }
+  async function exOurs2(d1, date) {
+    var r = await sb.rpc("stock_statement", { d1: d1, d2: date });
     if (r.error) throw new Error(r.error.message);
     var t = {}, b = {}; EX_TYPES.forEach(function (x) { t[x[1]] = { op: 0, si: 0, so: 0, cl: 0 }; b[x[1]] = { op: 0, si: 0, so: 0, cl: 0 }; });
     (r.data || []).forEach(function (row) {
@@ -4556,19 +4557,21 @@
     var ours = ex.ours, prev = ex.prev || [];
     return EX_TYPES.map(function (x) {
       var o = ours.t[x[1]], p = prev.find(function (y) { return y.type === x[0]; }) || {}, res = (ex.res || []).find(function (y) { return y.type === x[0]; });
-      var st, cls, ready = false;
+      var st, cls, ready = false, cum = (ex.cum || {})[x[0]], si = cum ? cum.si : o.si;
+      var cumNote = cum ? "purchase covers " + fmtDate(cum.from) + " to " + fmtDate(ex.date) + " (" + fmtDate(cum.from) + (cum.from < addDays(ex.date, -1) ? " to " + fmtDate(addDays(ex.date, -1)) : "") + " not filed on eAbgari)" : "";
       // The closing must stay exactly yours. When eAbgari's opening differs from yours, the sale sent is
       // eAbgari opening + purchase − your closing, so the closing on eAbgari comes out the same as in your stock report.
-      var sale = p.site_opening != null ? Math.round((p.site_opening + o.si - o.cl) * 100) / 100 : o.so, gap = Math.round((sale - o.so) * 100) / 100;
+      var sale = p.site_opening != null ? Math.round((p.site_opening + si - o.cl) * 100) / 100 : o.so, gap = Math.round((sale - o.so) * 100) / 100;
       var adj = p.site_opening != null && Math.abs(gap) > 0.011;
-      var note = adj ? "sale " + f2(o.so) + " → " + f2(sale) + " (" + (gap > 0 ? "+" : "") + f2(gap) + ") to keep closing " + f2(o.cl) : "";
-      var same = p.filed && Math.abs(p.filed.sale - sale) < 0.011 && Math.abs(p.filed.purchase - o.si) < 0.011;
+      var note = [cumNote, adj ? "sale " + f2(o.so) + " → " + f2(sale) + " (" + (gap > 0 ? "+" : "") + f2(gap) + ") to keep closing " + f2(o.cl) : ""].filter(Boolean).join("; ");
+      adj = adj || !!cum;
+      var same = p.filed && Math.abs(p.filed.sale - sale) < 0.011 && Math.abs(p.filed.purchase - si) < 0.011;
       if (res) { st = res.status === "filed" ? (res.replaced ? "Updated again on eAbgari" : "Updated on eAbgari") + (adj ? "; " + note : "") + (res.why ? " (" + res.why + ")" : "") : res.status === "already" ? "Already on eAbgari, same figures" : res.why || res.status; cls = res.status === "filed" ? (res.dupes > 1 ? "bad" : adj ? "adj" : "ok") : res.status === "already" ? "done" : "bad"; }
       else if (same) { st = "Already on eAbgari, closing matches" + (adj ? " (" + note + ")" : ""); cls = "done"; }
       else if (p.site_opening == null) { st = (p.notes && p.notes[0]) || "eAbgari showed no opening balance"; cls = "bad"; }
       else if (sale < 0) { st = "Not sent: eAbgari's opening " + f2(p.site_opening) + " + purchase is less than your closing " + f2(o.cl) + ", so no sale figure can match it"; cls = "bad"; }
       else { st = (p.filed ? "Updating (eAbgari has sale " + f2(p.filed.sale) + ")" : "Sending") + (adj ? "; " + note : "") + "…"; cls = adj ? "adj" : "ok"; ready = true; }
-      return { x: x, o: o, p: p, st: st, cls: cls, ready: ready, sale: sale, adj: adj };
+      return { x: x, o: o, p: p, st: st, cls: cls, ready: ready, sale: sale, adj: adj, si: si, cum: cum };
     });
   }
   function exRender() {
@@ -4577,7 +4580,8 @@
       rows.map(function (r) {
         var q = pcs ? ex.ours.b[r.x[1]] : r.o, f = pcs ? n0 : f2;
         var saleCell = !pcs && r.adj ? '<span class="ex-adj" title="Your sale ' + f2(q.so) + '">' + f2(r.sale) + "</span>" : f(q.so);
-        return "<tr><td>" + r.x[2] + '</td><td class="num">' + f(q.op) + "</td>" + (pcs ? "" : '<td class="num">' + f2(r.p.site_opening) + "</td>") + '<td class="num">' + f(q.si) + '</td><td class="num">' + saleCell + '</td><td class="num">' + f(q.cl) + '</td><td class="ex-st ' + r.cls + '">' + esc(r.st) + "</td></tr>";
+        var purCell = r.cum ? '<span class="ex-adj" title="This day ' + f(q.si) + ", plus the days not filed on eAbgari\">" + f(pcs ? r.cum.sib : r.cum.si) + "</span>" : f(q.si);
+        return "<tr><td>" + r.x[2] + '</td><td class="num">' + f(q.op) + "</td>" + (pcs ? "" : '<td class="num">' + f2(r.p.site_opening) + "</td>") + '<td class="num">' + purCell + '</td><td class="num">' + saleCell + '</td><td class="num">' + f(q.cl) + '</td><td class="ex-st ' + r.cls + '">' + esc(r.st) + "</td></tr>";
       }).join("") + "</tbody>";
     $("exb-note").textContent = (pcs ? "Bottles (PCS) sold and bought, from your stock report for " + fmtLong($("exb-date").value) + ". eAbgari itself is filed in litres, so the status column stays in litres." : "Litres (BL) from your stock report for " + fmtLong($("exb-date").value) + ".") + " Your closing always goes to eAbgari unchanged: where eAbgari's opening differs from yours, the sale is set to eAbgari opening + purchase − your closing (shown in amber). If eAbgari already has different figures for the day, they're saved again; matching figures are left alone. eAbgari freezes the day's data after 11 am.";
   }
@@ -4600,10 +4604,24 @@
       var d = await exCall({ action: "preview", date: date });
       if (d.session === false) { ex.connected = false; ex.busy = false; ex.msg = "Session ended"; exShow(); throw new Error("The eAbgari session has ended. Press Log in, then Update eAbgari again."); }
       if (!d.ok) throw new Error(d.error || "eAbgari didn't answer");
-      ex.prev = d.rows; exRender();
+      ex.prev = d.rows; ex.cum = {}; ex.date = date;
+      // Days missed on eAbgari: if the last day filed there is before the day before this one, this day's
+      // purchase has to carry every purchase since then, so the closing comes out right.
+      var addDay = function (iso, n) { var x = new Date(iso + "T00:00:00Z"); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+      var froms = {};
+      (d.rows || []).forEach(function (p) {
+        var last = (p.history || []).map(function (h) { var m = String(h.date).match(/(\d{2})\/(\d{2})\/(\d{4})/); return m ? m[3] + "-" + m[2] + "-" + m[1] : null; })
+          .filter(function (x) { return x && x < date; }).sort().pop();
+        if (last && addDay(last, 1) < date) (froms[addDay(last, 1)] = froms[addDay(last, 1)] || []).push(p.type);
+      });
+      for (var f in froms) {
+        var span = await exOurs2(f, date);
+        froms[f].forEach(function (tp) { var x = EX_TYPES.find(function (y) { return y[0] === tp; }); ex.cum[tp] = { from: f, si: span.t[x[1]].si, sib: span.b[x[1]].si }; });
+      }
+      exRender();
       var send = exRows().filter(function (r) { return r.ready; });
       if (send.length) {
-        var s2 = await exCall({ action: "submit", date: date, rows: send.map(function (r) { return { type: r.x[0], purchase: r.o.si, sale: r.sale, closing: r.o.cl }; }) });
+        var s2 = await exCall({ action: "submit", date: date, rows: send.map(function (r) { return { type: r.x[0], purchase: r.si, sale: r.sale, closing: r.o.cl }; }) });
         if (s2.session === false) { ex.connected = false; }
         if (!s2.ok && !(s2.rows && s2.rows.length)) throw new Error(s2.error || "eAbgari didn't take it.");
         ex.res = s2.rows || [];
