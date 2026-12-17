@@ -1096,6 +1096,9 @@
       <div class="panel">
         <div class="card">
           <h2 id="co-title">Cases ordered</h2>
+          <label class="co-pick">Month
+            <select id="co-month"></select>
+          </label>
           <label class="co-pick">Company
             <select id="co-company"></select>
           </label>
@@ -1680,7 +1683,7 @@
   }
   $("prev-month").addEventListener("click", function () { shiftMonth(-1); });
   $("next-month").addEventListener("click", function () { shiftMonth(1); });
-  $("month").addEventListener("change", function () { if (this.value) { state.month = this.value; state.detailDate = null; loadMonth(); if (state.tab === "items") loadOrders(); } });
+  $("month").addEventListener("change", function () { if (this.value) { state.month = this.value; state.detailDate = null; loadMonth(); state.co.mon = state.month; if (state.tab === "items") loadOrders(); } });
 
   // ---------- Tabs ----------
   function selectTab(tab) {
@@ -5775,14 +5778,23 @@
   };
   state.co = { company: null, lines: [], month: null };
   try { state.co.company = localStorage.getItem("co-company"); } catch (x) {}
+  // Month list for the panel: every month from the start of the records to now, newest first
+  function coMonths() {
+    var out = [], d = new Date(START_DATE.slice(0, 7) + "-01T00:00:00"), end = new Date();
+    while (d <= end) { out.unshift(d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0")); d.setMonth(d.getMonth() + 1); }
+    return out;
+  }
   async function loadOrders() {
-    var r = monthRange(state.month), month = state.month;
+    if (!state.co.mon) state.co.mon = state.month;
+    var ms = coMonths(); if (ms.indexOf(state.co.mon) < 0) ms.unshift(state.co.mon);
+    $("co-month").innerHTML = ms.map(function (m) { return '<option value="' + m + '"' + (m === state.co.mon ? " selected" : "") + ">" + new Date(m + "-01T00:00:00").toLocaleDateString("en-IN", { month: "long", year: "numeric" }) + "</option>"; }).join("");
+    var r = monthRange(state.co.mon), month = state.co.mon;
     $("co-body").innerHTML = '<div class="empty">Loading…</div>';
     var q = await Promise.all([
       fetchAll(function () { return sb.from("stock_report_lines").select("report_date,item_name,mrp,stock_in,size_ml,category").gte("report_date", r[0]).lte("report_date", r[1]).gt("stock_in", 0).order("report_date").order("item_name"); }),
       sb.from("case_sizes").select("*")
     ]);
-    if (month !== state.month) return;
+    if (month !== state.co.mon) return;
     if (q[0].error) { $("co-body").innerHTML = '<div class="empty">Couldn\'t load the orders: ' + esc(q[0].error.message) + "</div>"; return; }
     if (!state.ind.cases || !Object.keys(state.ind.cases).length) {
       var cases = Object.assign({}, IND_DEFAULT_CASES);
@@ -5793,7 +5805,7 @@
     renderOrders();
   }
   function renderOrders() {
-    var sel = $("co-company"), monthName = new Date(state.month + "-01T00:00:00").toLocaleDateString("en-IN", { month: "long", year: "numeric" });
+    var sel = $("co-company"), monthName = new Date(state.co.mon + "-01T00:00:00").toLocaleDateString("en-IN", { month: "long", year: "numeric" });
     $("co-title").textContent = "Cases ordered, " + monthName;
     // Work out every item's cases first, so the dropdown can show each company's total
     var rows = {}, totals = {};
@@ -5838,6 +5850,7 @@
     html += '<div class="co-note">From the stock received in the daily register this month, in cases using the case sizes on the Indent tab.' + (missing ? " " + missing + " size" + (missing === 1 ? " has" : "s have") + " no case size, so " + (missing === 1 ? "it isn't" : "they aren't") + " counted." : "") + "</div>";
     $("co-body").innerHTML = html;
   }
+  $("co-month").addEventListener("change", function () { state.co.mon = this.value; loadOrders(); });
   $("co-company").addEventListener("change", function () {
     state.co.company = this.value; try { localStorage.setItem("co-company", this.value); } catch (x) {}
     renderOrders();
