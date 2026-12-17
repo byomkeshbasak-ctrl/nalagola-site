@@ -490,6 +490,7 @@
   #inv-table tr.cat-row td { background: var(--panel-2); font-weight: 600; font-size: 0.8rem; color: var(--gold); letter-spacing: 0.04em; }
   #inv-table th, #inv-table td { white-space: nowrap; }
   #inv-table td.order { font-weight: 600; color: var(--gold); }
+  .ok-t { color: var(--green); }
   .inv-rm { background: none; border: 0; color: var(--muted); font-size: 0.78rem; text-decoration: underline; cursor: pointer; }
   .inv-rm:hover { color: var(--red); }
   .inv-n { flex: 1; font-size: 0.8rem; color: var(--muted); }
@@ -4158,14 +4159,16 @@
   function indentCalc() {
     var minDays = Math.max(1, Math.round(toNum($("ind-days").value)) || 15);
     return state.ind.rows.map(function (r) {
-      var avg = r.n ? r.sold / r.n : 0, target = avg * minDays, short = Math.max(0, target - r.stock), cz = caseSizeFor(r.cat, r.size, r.name);
+      // What's already on the Final invoice counts as coming in, so the suggestion is only what's still missing
+      var inv = (state.ind.inv || {})[r.name], invB = inv ? (inv.per_bottle ? inv.units : inv.units * (inv.case_n || 1)) : 0;
+      var avg = r.n ? r.sold / r.n : 0, target = avg * minDays, short = Math.max(0, target - r.stock - invB), cz = caseSizeFor(r.cat, r.size, r.name);
       var units = cz.perBottle ? Math.round(short) : Math.round(short / cz.n); // nearest case (or bottle for overseas spirits and PER_BOTTLE_ITEMS)
       var stopped = !!state.ind.stopped[stopKey(r.name)];
       if (stopped) units = 0;
       var suggested = units, ov = stopped ? null : state.ind.ovr[r.name], edited = ov != null && ov !== suggested;
       if (ov != null) units = ov;
       var bottles = cz.perBottle ? units : units * cz.n;
-      return Object.assign({}, r, { avg: avg, daysLeft: avg > 0 ? r.stock / avg : Infinity, short: short, cz: cz, units: units, bottles: bottles, suggested: suggested, edited: edited, touched: ov != null,
+      return Object.assign({}, r, { avg: avg, daysLeft: avg > 0 ? r.stock / avg : Infinity, short: short, inv: inv || null, invB: invB, cz: cz, units: units, bottles: bottles, suggested: suggested, edited: edited, touched: ov != null,
         value: r.cost != null ? bottles * r.cost : null, low: !stopped && avg > 0 && r.stock < target, minDays: minDays, stopped: stopped });
     });
   }
@@ -4174,8 +4177,8 @@
   function addBtn(r) {
     if (r.stopped) return "";
     var inv = (state.ind.inv || {})[r.name], u = r.units || 0;
-    if (inv && inv.units === u) return '<button class="ind-add in" type="button" data-iadd="' + esc(r.name) + '" disabled>Added ✓</button>';
-    if (inv) return '<button class="ind-add upd" type="button" data-iadd="' + esc(r.name) + '" title="Invoice has ' + inv.units + '; replace it with ' + u + '">' + (u ? "Update" : "Remove") + "</button>";
+    if (inv && !u) return '<button class="ind-add in" type="button" data-iadd="' + esc(r.name) + '" disabled>Added ✓</button>';
+    if (inv) return '<button class="ind-add upd" type="button" data-iadd="' + esc(r.name) + '" title="The invoice has ' + inv.units + '; this adds ' + u + ' more">Add ' + u + " more</button>";
     return u ? '<button class="ind-add primary" type="button" data-iadd="' + esc(r.name) + '">Add</button>' : "";
   }
   async function invSave(name, row) {
@@ -4241,7 +4244,7 @@
       '<div><div class="l">Order value (at cost)</div><div class="a gold">' + inr.format(tot.v) + "</div>" + (tot.nc ? '<div class="l warn-t">' + tot.nc + " item" + (tot.nc > 1 ? "s" : "") + " without a cost price</div>" : "") + "</div>";
     var rows = all.filter(function (r) {
       if (r.stopped && show !== "all") return false;
-      if (show === "order" && !(r.units > 0) && !r.touched && !r.isNew) return false;
+      if (show === "order" && !(r.units > 0) && !r.touched && !r.isNew && !r.inv) return false;
       if (show === "low" && !r.low && !r.isNew) return false;
       if (cat && r.cat !== cat) return false;
       if (q && r.name.toLowerCase().indexOf(q) < 0) return false;
@@ -4276,6 +4279,7 @@
         (r.edited ? '<button class="ind-reset" type="button" data-ireset="' + esc(r.name) + '" title="Back to the suggested ' + r.suggested + '">suggested ' + r.suggested + "</button>" : "");
       var notes = [];
       if (r.stopped) notes.push('<span class="tag">Not ordering</span>');
+      if (r.inv && !r.stopped) notes.push('<span class="ok-t">on the Final invoice: ' + r.inv.units + " " + (r.inv.per_bottle ? "bottle" : "case") + (r.inv.units === 1 ? "" : "s") + "</span>");
       if (!r.stopped && !r.cz.perBottle && r.cz.missing) notes.push('<span class="warn-t">case size not set</span>');
       if (!r.stopped && r.stock <= 0 && r.avg > 0) notes.push('<span class="neg">out of stock</span>' + (r.lastIn && r.lastIn < state.ind.latest ? " since " + fmtDate(addDays(r.lastIn, 1)) : ""));
       if (!r.stopped && r.n && r.n < IND_AVG_DAYS) notes.push("avg from " + r.n + " day" + (r.n === 1 ? "" : "s") + " in stock");
@@ -4337,8 +4341,11 @@
     var b = e.target.closest("[data-iadd]"); if (!b || b.disabled) return;
     var r = indentCalc().find(function (x) { return x.name === b.dataset.iadd; }); if (!r) return;
     b.disabled = true;
-    var ok = await invSave(r.name, { category: r.cat, mrp: r.mrp, cost: r.cost, units: r.units || 0, per_bottle: !!r.cz.perBottle, case_n: r.cz.perBottle ? 1 : r.cz.n });
-    if (ok) toast(r.units ? r.name + ": " + r.units + " " + (r.cz.perBottle ? "bottle" : "case") + (r.units === 1 ? "" : "s") + " on the invoice" : r.name + " taken off the invoice");
+    // adds to what the invoice already has; the order column then drops to what's still missing (usually 0)
+    var had = r.inv ? r.inv.units : 0, tot = had + (r.units || 0);
+    var ok = await invSave(r.name, { category: r.cat, mrp: r.mrp, cost: r.cost, units: tot, per_bottle: !!r.cz.perBottle, case_n: r.cz.perBottle ? 1 : r.cz.n });
+    if (ok !== false) { delete state.ind.ovr[r.name]; saveIndOvr(); }
+    if (ok !== false) toast(r.name + ": " + tot + " " + (r.cz.perBottle ? "bottle" : "case") + (tot === 1 ? "" : "s") + " on the invoice");
     renderIndent();
   });
   $("inv-table").addEventListener("change", async function (e) {
