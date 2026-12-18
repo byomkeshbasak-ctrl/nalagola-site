@@ -5329,6 +5329,7 @@
       bFlows.push(p.status === "closed" ? { d: p.exit_date, v: a / t0 * triOn(p.exit_date) } : { d: kt.prices && kt.prices[p.symbol] ? todayISO() : (p.last_date || lastD), v: a / t0 * triNow });
     });
     bFlows.sort(function (a, b) { return a.d < b.d ? -1 : a.d > b.d ? 1 : 0; });
+    var bIn = bFlows.reduce(function (a, f) { return a + (f.v < 0 ? -f.v : 0); }, 0), bOut = bFlows.reduce(function (a, f) { return a + (f.v > 0 ? f.v : 0); }, 0), bRet = bIn ? bOut / bIn - 1 : null;
     var bXirr = ctXirr(bFlows), bAt = liveN ? "live Nifty 500 " + new Date(ct.n500.time * 1000).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) : triLastRow ? "Nifty 500 close " + fmtDate(triLastRow.d) : "";
     var deployed = ct.pos.reduce(function (a, p) { return a + Number(p.qty) * Number(p.entry_price) + Number(p.cost_in); }, 0);
     var tradePnl = real + unreal;
@@ -5351,8 +5352,9 @@
       k("Open positions", open.length + " / " + c.max_open, "cost " + inr.format(cost) + " · now " + inr.format(inv)) +
       k("Win rate", closed.length ? Math.round(wins / closed.length * 100) + "%" : "–", closed.length ? wins + " of " + closed.length + " closed in profit" : "no closed trades yet") +
       k("Max drawdown", dd ? ctPct(dd) : "–", "on unit value, from its highest", dd < -0.15 ? "neg" : "") +
-      k("Nifty 500 TRI XIRR since first buy", bXirr == null ? "–" : ctPct(bXirr), bXirr == null ? "objective: TRI + 5 pts a year" : "same cash flows in the TRI · " + bAt + (xirr != null ? " · book " + (xirr - bXirr >= 0 ? "ahead by " : "behind by ") + Math.abs((xirr - bXirr) * 100).toFixed(1) + " pts" : ""), bXirr == null ? "" : bXirr >= 0 ? "pos" : "neg") +
-      k("Paper book", shEq == null ? "–" : inr.format(shEq), shEq == null ? "starts " + fmtDate(c.shadow_start || "2026-12-07") + " with " + inr.format(Number(c.shadow_capital || 200000)) : ctPct(shEq / Number(c.shadow_capital || 200000) - 1) + " · " + shOpen + " open · " + (shDd < -0.0005 ? ctPct(shDd) + " from its peak" : "at its peak"), shEq == null ? "" : shEq >= Number(c.shadow_capital || 200000) ? "pos" : "neg") ;
+      // Same buys in the TRI: what they'd be worth now (or at each exit) against what they cost
+      k("Nifty 500 TRI return since first buy", bRet == null ? "–" : ctPct(bRet, 2), "", bRet == null ? "" : bRet >= 0 ? "pos" : "neg") +
+      k("Nifty 500 TRI XIRR since first buy", bXirr == null ? "–" : ctPct(bXirr), bXirr == null ? "objective: TRI + 5 pts a year" : "same cash flows in the TRI · " + bAt + (xirr != null ? " · book " + (xirr - bXirr >= 0 ? "ahead by " : "behind by ") + Math.abs((xirr - bXirr) * 100).toFixed(1) + " pts" : ""), bXirr == null ? "" : bXirr >= 0 ? "pos" : "neg");
 
     // Review gates (IPS section 12) are judged on the paper book: the first review is after 25 closed paper trades or
     // 6 months. The drawdown gate is the live book's unit value.
