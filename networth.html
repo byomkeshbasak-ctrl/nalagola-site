@@ -287,9 +287,11 @@
 
   /* ---------- Mutual funds ---------- */
   #pane-copy .muted { color: var(--muted); font-size: 0.78rem; }
-  #ct-kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-  @media (max-width: 1100px) { #ct-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-  @media (max-width: 560px) { #ct-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  /* 11 tiles: 6 on the first row, the rest stretch to fill the second, so no row ends with a gap */
+  #ct-kpis { display: flex; flex-wrap: wrap; }
+  #ct-kpis > div { flex: 1 1 calc((100% - 50px) / 6); min-width: 150px; }
+  @media (max-width: 1100px) { #ct-kpis > div { flex-basis: calc((100% - 20px) / 3); } }
+  @media (max-width: 560px) { #ct-kpis > div { flex-basis: calc((100% - 10px) / 2); } }
   .ct-acts { display: flex; gap: 8px; align-items: flex-start; margin-left: auto; }
   .ct-gates { margin-top: 12px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
   @media (max-width: 860px) { .ct-gates { grid-template-columns: 1fr; } }
@@ -5348,7 +5350,6 @@
       k("XIRR", xirr == null ? "–" : ctPct(xirr), xirr == null ? "needs at least one trade" : "a year, on money put into trades" + (spanDays < 90 ? " · jumpy for the first 3 months" : ""), xirr == null ? "" : xirr >= 0 ? "pos" : "neg") +
       k("Realised", ctSigned(real), closed.length + " closed trade" + (closed.length === 1 ? "" : "s"), real >= 0 ? "pos" : "neg") +
       k("Unrealised", ctSigned(unreal), "on " + open.length + " open", unreal >= 0 ? "pos" : "neg") +
-      k("Cash free", inr.format(cash), "next position ≈ " + inr.format(Number(c.pos_pct) * eq)) +
       k("Open positions", open.length + " / " + c.max_open, "cost " + inr.format(cost) + " · now " + inr.format(inv)) +
       k("Win rate", closed.length ? Math.round(wins / closed.length * 100) + "%" : "–", closed.length ? wins + " of " + closed.length + " closed in profit" : "no closed trades yet") +
       k("Max drawdown", dd ? ctPct(dd) : "–", "on unit value, from its highest", dd < -0.15 ? "neg" : "") +
