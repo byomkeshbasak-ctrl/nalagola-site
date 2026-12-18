@@ -4793,7 +4793,8 @@
     var okN = res.items.length - bad.length, f0 = function (v) { return num.format(Math.round(v * 100) / 100); };
     // category totals: ePos's own totals against ours
     var tot = { FL: { b: 0, l: 0, a: 0 }, BEER: { b: 0, l: 0, a: 0 }, IML: { b: 0, l: 0, a: 0 } };
-    ours.forEach(function (o) { var t = tot[o.type] || tot.FL; t.b += o.bottles; t.l += o.bottles * o.ml / 1000; t.a += o.amount; });
+    // BL per item rounded to 2 decimals (half up) before adding, the way ePos rounds each row; 375 ml in odd counts ends in .xx5
+    ours.forEach(function (o) { var t = tot[o.type] || tot.FL; t.b += o.bottles; t.l += Math.round(o.bottles * o.ml / 10 + 1e-9) / 100; t.a += o.amount; });
     var catRows = [["FL", "Foreign Liquor"], ["BEER", "Beer"], ["IML", "India Made Liquor"]].map(function (c) {
       var e = (ep.data.totals || {})[c[0]] || { bottles: 0, bl: 0, amount: 0 }, o = tot[c[0]], db = e.bottles - o.b, da = e.amount - o.a, off = Math.abs(db) > 0.001 || Math.abs(da) > 0.5;
       return "<tr" + (off ? ' class="ep-bad"' : "") + "><td>" + c[1] + '</td><td class="num">' + f0(o.b) + '</td><td class="num">' + f0(e.bottles) + '</td><td class="num">' + (db ? (db > 0 ? "+" : "") + f0(db) : "0") +
