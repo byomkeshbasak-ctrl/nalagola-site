@@ -5394,7 +5394,11 @@
     renderCapital(c);
     renderReportMonths();
 
-    ctEquityChart(trackFrom ? days.filter(function (x) { return x.d >= trackFrom; }) : [], start, n0, trackFrom);
+    // Today's point from live prices (or today's buys), until tonight's NSE close adds the day's row
+    var eqDays = trackFrom ? days.filter(function (x) { return x.d >= trackFrom; }) : [], tdy = todayISO(), lastRow = eqDays[eqDays.length - 1];
+    if (trackFrom && lastRow && lastRow.d < tdy && (isLive || ct.pos.some(function (p) { return p.entry_date > lastRow.d; })))
+      eqDays = eqDays.concat([{ d: tdy, invested: inv, nifty500: triNow, live: true }]);
+    ctEquityChart(eqDays, start, n0, trackFrom);
     // Open positions by sector, at the last close
     var secV = {}; open.forEach(function (p) { var k3 = ct.sec[p.symbol] || "Unclassified"; secV[k3] = (secV[k3] || 0) + Number(p.qty) * pxOf(p); });
     var secN = Object.keys(secV).length;
