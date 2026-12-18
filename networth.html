@@ -4542,13 +4542,14 @@
     $("hl-sell-s").innerHTML = "Sold today at " + inr.format(nowV) + ": repay the loan " + inr.format(nowBal) + " and you've put in " + inr.format(nowCash) + ' (down payment + EMIs paid), so <b class="' + (nowPl >= 0 ? "pos" : "neg") + '">' + (nowPl >= 0 ? "profit " : "loss ") + inr.format(Math.abs(nowPl)) + "</b>" +
       (be ? ". First month in profit: " + fmtDate(be.date) : "") + ". Value grows " + (HL.val.growth * 100) + "% a year; stamp duty, registration, brokerage and tax on the gain aren't included.";
     var years = {}, order = [];
-    rows.forEach(function (r) { var y = r.date.slice(0, 4); if (!years[y]) { years[y] = []; order.push(y); } years[y].push(r); });
+    // only EMI dates still to come; past ones (and a year with none left) are left out
+    rows.filter(function (r) { return r.date > t; }).forEach(function (r) { var y = r.date.slice(0, 4); if (!years[y]) { years[y] = []; order.push(y); } years[y].push(r); });
     var cells = function (r) { return '<td class="num">' + inr.format(r.v) + '</td><td class="num">' + inr.format(r.bal) + '</td><td class="num">' + inr.format(r.emis) + '</td><td class="num">' + inr.format(r.cash) + '</td><td class="num ' + (r.pl >= 0 ? "pos" : "neg") + '">' + (r.pl >= 0 ? "+" : "−") + inr.format(Math.abs(r.pl)) + '</td><td class="num ' + (r.pl >= 0 ? "pos" : "neg") + '">' + (r.ret * 100).toFixed(1) + "%</td>"; };
     $("hl-sell").innerHTML = '<thead><tr><th>Year</th><th class="num">Sale value</th><th class="num">Loan to repay</th><th class="num">EMIs paid</th><th class="num">Your cash in</th><th class="num">Profit / loss</th><th class="num">On your cash</th></tr></thead><tbody>' +
       order.map(function (y) {
         var Y = years[y], last = Y[Y.length - 1], open = hlSellOpen[y];
         return '<tr class="hl-year" data-hlsy="' + y + '"><td><span class="caret">' + (open ? "▾" : "▸") + "</span>" + y + "<small>at year end</small></td>" + cells(last) + "</tr>" +
-          (open ? Y.map(function (r) { return '<tr class="hl-m' + (cur && r.date === cur.date ? " done" : r.date > t ? "" : " done") + '"><td>' + fmtDate(r.date) + " · after EMI " + r.n + (cur && r.date === cur.date ? "<small>this month</small>" : "") + "</td>" + cells(r) + "</tr>"; }).join("") : "");
+          (open ? Y.map(function (r, i) { return '<tr class="hl-m"><td>' + fmtDate(r.date) + " · after EMI " + r.n + (y === order[0] && i === 0 ? "<small>next</small>" : "") + "</td>" + cells(r) + "</tr>"; }).join("") : "");
       }).join("") + "</tbody>";
   }
   // ---------- Car loan (a reference tile on the dashboard; not taken off net worth) ----------
