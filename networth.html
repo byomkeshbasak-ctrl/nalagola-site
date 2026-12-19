@@ -117,6 +117,9 @@
   .book tr.mrow { cursor: pointer; }
   .book tr.mrow:hover td { background: rgba(217, 178, 111, 0.05); }
   .book tr.mrow.open td { color: var(--gold); }
+  .tr-name { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; text-align: left; }
+  .tr-name:hover { color: var(--gold); }
+  .book tr.tm-tx td { font-size: 0.86rem; } .book tr.tm-tx td small { display: block; color: var(--muted); }
   .book .caret { display: inline-block; width: 14px; color: var(--muted); }
   .book tr.txns > td { padding: 0 0 10px 18px; background: var(--bg); }
   .book tr.txns table { font-size: 0.8rem; }
@@ -5997,7 +6000,7 @@
           return inr.format(g.value) + (g.rate ? "<small>" + g.rate + "% a year from " + inr.format(Number(i.value) || 0) + " on " + fmtDate(i.as_of) + (g.paid.length ? " + " + g.paid.length + " premium" + (g.paid.length > 1 ? "s" : "") + " paid" : "") + "</small>" : "");
         }, 1]] },
     trading: { kinds: ["trading"], word: "broker", fields: [["name", "Broker", "select", ["Zerodha", "Angel One", "5 Paisa", "Upstox", "Groww", "Other"]], ["institution", "Account / client ID (optional)", "text"], ["value", "Cash balance (₹)", "money"], ["as_of", "Balance as of", "date"], ["margin", "Margin used (₹, optional)", "money", "d"]],
-      cols: [["Broker", function (i) { return esc(i.name) + "<small>" + esc(i.institution || "") + "</small>"; }], ["Margin used", function (i) { return money(i.details.margin); }, 1], ["Cash balance", function (i) { var c = brokerMoves(i); return '<span class="' + (itemValue(i) < 0 ? "neg" : "") + '">' + inr.format(itemValue(i)) + "</span>" + (c.list.length ? '<small><button class="icon-btn" type="button" data-tmov="' + i.id + '">' + (oth.tOpen[i.id] ? "Hide" : c.list.length + " movement" + (c.list.length > 1 ? "s" : "")) + " since " + fmtDate(i.as_of) + "</button></small>" : ""); }, 1], ["As of", function (i) { return fmtDate(i.as_of); }]] }
+      cols: [["Broker", function (i) { return '<button type="button" class="tr-name" data-tmov="' + i.id + '" aria-expanded="' + (oth.tOpen[i.id] ? "true" : "false") + '"><span class="caret">' + (oth.tOpen[i.id] ? "▾" : "▸") + "</span>" + esc(i.name) + "</button><small>" + esc(i.institution || "") + "</small>"; }], ["Margin used", function (i) { return money(i.details.margin); }, 1], ["Cash balance", function (i) { var c = brokerMoves(i); return '<span class="' + (itemValue(i) < 0 ? "neg" : "") + '">' + inr.format(itemValue(i)) + "</span>" + (c.list.length ? '<small><button class="icon-btn" type="button" data-tmov="' + i.id + '">' + (oth.tOpen[i.id] ? "Hide" : c.list.length + " movement" + (c.list.length > 1 ? "s" : "")) + " since " + fmtDate(i.as_of) + "</button></small>" : ""); }, 1], ["As of", function (i) { return fmtDate(i.as_of); }]] }
   };
   var ITEM_TABS = Object.keys(ITEM_CFG);
   var dt = function (d) { return d ? fmtDate(d) : "–"; };
@@ -6008,16 +6011,35 @@
     return fmtDate(d) + (n < 0 ? ' <span class="pill over">overdue</span>' : n <= 30 ? ' <span class="pill due">in ' + n + " days</span>" : "");
   }
   oth.editing = {}; oth.tOpen = {};
+  // Month by month, like the bank statements: opening, money in, money out, closing; a month opens to its entries
+  oth.tmOpen = oth.tmOpen || {};
   function tradingLedger(i, span) {
-    var run = Number(i.value) || 0, rows = brokerMoves(i).list.map(function (x) {
-      run += x.amt;
-      return "<tr><td>" + fmtDate(x.date) + "</td><td>" + esc(x.desc) + '</td><td class="num pos">' + (x.amt > 0 ? inr2.format(x.amt) : "") + '</td><td class="num neg">' + (x.amt < 0 ? inr2.format(-x.amt) : "") +
-        '</td><td class="num"><b>' + inr2.format(run) + "</b></td></tr>";
-    }).reverse().join("");
-    return '<tr class="sub-row"><td colspan="' + span + '"><div class="table-wrap"><table class="sub-table"><thead><tr><th>Date</th><th>Details</th><th class="num">In</th><th class="num">Out</th><th class="num">Balance</th></tr></thead><tbody>' + rows +
-      '<tr class="bf"><td>' + fmtDate(i.as_of) + '</td><td>Balance entered</td><td></td><td></td><td class="num"><b>' + inr2.format(Number(i.value) || 0) + "</b></td></tr></tbody></table></div></td></tr>";
+    var mv = brokerMoves(i).list, opening = Number(i.value) || 0, openDate = i.as_of || (mv[0] && mv[0].date) || todayISO();
+    var months = byMonth(opening, openDate, mv.map(function (x) { return Object.assign({ g: x.amt >= 0 ? "in" : "out" }, x); }));
+    var body = months.map(function (mo, idx) {
+      var key = i.id + "|" + mo.k, open = oth.tmOpen[key] === undefined ? idx === 0 && mo.rows.length > 0 : oth.tmOpen[key];
+      var h = '<tr class="mrow tmrow' + (open ? " open" : "") + '" data-tmkey="' + esc(key) + '"><td><span class="caret">' + (open ? "▾" : "▸") + "</span>" + mName(mo.k) + "<small>" + mo.rows.length + " entr" + (mo.rows.length === 1 ? "y" : "ies") + "</small></td>" +
+        '<td class="num">' + inr2.format(mo.open) + '</td><td class="num pos">' + (mo.sums["in"] ? inr2.format(mo.sums["in"]) : "–") + '</td><td class="num neg">' + (mo.sums.out ? inr2.format(-mo.sums.out) : "–") +
+        '</td><td class="num"><b class="' + (mo.close < 0 ? "neg" : "") + '">' + inr2.format(mo.close) + "</b></td></tr>";
+      if (open) {
+        var run = mo.open;
+        if (mo.k === openDate.slice(0, 7)) h += '<tr class="bf tm-tx"><td>' + fmtDate(openDate) + '<small>Balance entered from the broker</small></td><td class="num">' + inr2.format(opening) + "</td><td></td><td></td><td></td></tr>";
+        h += mo.rows.map(function (x) {
+          run += x.amt;
+          return '<tr class="tm-tx"><td>' + fmtDate(x.date) + "<small>" + esc(x.desc) + '</small></td><td></td><td class="num pos">' + (x.amt > 0 ? inr2.format(x.amt) : "") + '</td><td class="num neg">' + (x.amt < 0 ? inr2.format(-x.amt) : "") +
+            '</td><td class="num">' + inr2.format(run) + "</td></tr>";
+        }).join("");
+      }
+      return h;
+    }).join("");
+    return '<tr class="sub-row"><td colspan="' + span + '"><div class="table-wrap book"><table class="sub-table"><thead><tr><th>Month</th><th class="num">Opening</th><th class="num">In</th><th class="num">Out</th><th class="num">Closing</th></tr></thead><tbody>' + body + "</tbody></table></div></td></tr>";
   }
-  document.addEventListener("click", function (e) { var id = e.target.getAttribute && e.target.getAttribute("data-tmov"); if (!id) return; oth.tOpen[id] = !oth.tOpen[id]; renderItems("trading"); });
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-tmov]");
+    if (b) { var id = b.getAttribute("data-tmov"); oth.tOpen[id] = !oth.tOpen[id]; renderItems("trading"); return; }
+    var m = e.target.closest && e.target.closest("tr[data-tmkey]");
+    if (m) { oth.tmOpen[m.dataset.tmkey] = !m.classList.contains("open"); renderItems("trading"); }
+  });
   function renderItems(tab) {
     var c = ITEM_CFG[tab], list = oth.items.filter(function (i) { return c.kinds.indexOf(i.kind) >= 0 && !i.closed; });
     list.forEach(function (i) { i.details = i.details || {}; });
