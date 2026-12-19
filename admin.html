@@ -343,13 +343,10 @@
   .due-led thead th { font-size: 0.72rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; padding: 6px 14px; border: 0; }
   .due-led td { padding: 11px 14px; border: 0; vertical-align: middle; }
   .due-led tbody tr td:first-child { border-radius: 10px 0 0 10px; } .due-led tbody tr td:last-child { border-radius: 0 10px 10px 0; }
-  .due-led tr.due-col td { background: rgba(127, 207, 154, 0.09); }
-  .due-led tr.due-col td:first-child { box-shadow: inset 3px 0 0 var(--green); }
-  .due-led tr.due-cr td { background: rgba(232, 194, 122, 0.09); }
-  .due-led tr.due-cr td:first-child { box-shadow: inset 3px 0 0 var(--amber); }
-  .due-led tr.due-col:hover td { background: rgba(127, 207, 154, 0.12); } .due-led tr.due-cr:hover td { background: rgba(232, 194, 122, 0.12); }
-  .due-led .due-amt { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .due-led tbody tr td { background: rgba(255,255,255,0.025); }
+  .due-led tbody tr:hover td { background: rgba(255,255,255,0.05); }
   .due-led tr.due-col .due-amt { color: var(--green); } .due-led tr.due-cr .due-amt { color: var(--amber); }
+  .due-led .due-amt { font-variant-numeric: tabular-nums; font-weight: 600; }
   .due-led .due-bal { font-variant-numeric: tabular-nums; font-weight: 700; }
   .due-led .due-note { display: block; font-size: 0.76rem; color: var(--muted); margin-top: 2px; }
   .due-led .tag { font-size: 0.7rem; padding: 2px 8px; white-space: nowrap; }
