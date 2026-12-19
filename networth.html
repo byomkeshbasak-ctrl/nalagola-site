@@ -5924,7 +5924,7 @@
     var g = ""; for (var j = 0; j <= 4; j++) { var gv = mn + (mx - mn) * j / 4; g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(gv) + '" y2="' + Y(gv) + '" stroke="var(--line)"/><text x="' + (L - 8) + '" y="' + (Y(gv) + 4) + '" text-anchor="end" font-size="11" fill="var(--muted)">' + inr.format(gv) + "</text>"; }
     var mlab = function (m) { var p = m.split("-"); return new Date(+p[0], +p[1] - 1, 1).toLocaleDateString("en-IN", { month: "short", year: "2-digit" }); };
     var step = Math.max(1, Math.ceil(n / 12)), xl = "";
-    pts.forEach(function (p, i) { if (i % step === 0 || i === n - 1) xl += '<text x="' + X(i) + '" y="' + (H - 8) + '" text-anchor="' + (i === n - 1 ? "end" : i === 0 ? "start" : "middle") + '" font-size="11" fill="var(--muted)">' + mlab(p.m) + "</text>"; });
+    pts.forEach(function (p, i) { if ((i % step === 0 && n - 1 - i >= Math.max(2, step * 0.6)) || i === n - 1) xl += '<text x="' + X(i) + '" y="' + (H - 8) + '" text-anchor="' + (i === n - 1 ? "end" : i === 0 ? "start" : "middle") + '" font-size="11" fill="var(--muted)">' + mlab(p.m) + "</text>"; });
     var line = function (key, col, wd, dash) { return '<path d="' + pts.map(function (p, i) { return (i ? "L" : "M") + X(i).toFixed(1) + " " + Y(p[key]).toFixed(1); }).join(" ") + '" fill="none" stroke="' + col + '" stroke-width="' + wd + '"' + (dash ? ' stroke-dasharray="4 4"' : "") + "/>"; };
     var dots = pts.map(function (p, i) { return '<circle cx="' + X(i).toFixed(1) + '" cy="' + Y(p.v).toFixed(1) + '" r="' + (n > 40 ? 2 : 3.5) + '" fill="var(--gold)"><title>' + mlab(p.m) + ": " + inr.format(p.v) + " (24k ₹" + Math.round(p.rate).toLocaleString("en-IN") + "/g)</title></circle>"; }).join("");
     var lp2 = pts[n - 1], fp = pts[0];
