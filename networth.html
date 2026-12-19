@@ -310,6 +310,11 @@
   .ct-wide { grid-column: 1 / -1; }
   @media (max-width: 860px) { .ct-grid { grid-template-columns: 1fr; } }
   .ct-chart svg { width: 100%; height: auto; display: block; }
+  .gold-chart { margin-top: 18px; }
+  .gold-chart .ct-chart-h { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 8px; }
+  .gold-chart .ct-chart-h h3 { margin: 0; font-size: 0.95rem; }
+  .gold-chart .ct-key { margin-left: auto; }
+  .gold-chart .ct-key i { display: inline-block; width: 14px; height: 2px; margin-left: 8px; }
   .ct-key { font-size: 0.74rem; color: var(--muted); display: flex; align-items: center; gap: 6px; }
   .ct-key i { display: inline-block; width: 12px; height: 2px; margin-left: 8px; }
   .ct-bars { display: grid; gap: 8px; }
@@ -1177,6 +1182,14 @@
         <div class="mf-kpis" id="gold-kpis"></div>
         <div class="table-wrap" style="margin-top:14px" role="region" aria-label="Gold holdings"><table id="gold-table"></table></div>
         <div class="mf-note" id="gold-note"></div>
+        <div class="ct-chart gold-chart" id="gold-chart-w" hidden>
+          <div class="ct-chart-h"><h3>Gold value, month by month</h3>
+            <span class="ct-key"><i style="background:var(--gold)"></i>Value at month end <i style="background:var(--muted)"></i>Bought for</span>
+            <div class="seg" id="gold-range" role="group" aria-label="Period"><button type="button" data-r="12" aria-pressed="true">1Y</button><button type="button" data-r="36" aria-pressed="false">3Y</button><button type="button" data-r="60" aria-pressed="false">5Y</button><button type="button" data-r="0" aria-pressed="false">All</button></div>
+          </div>
+          <div id="gold-chart"></div>
+          <p class="mf-note" id="gold-chart-s"></p>
+        </div>
         </section>
       </details>
       <details class="xp" id="pane-loans">
@@ -5871,6 +5884,62 @@
     if (typeof sips !== "undefined" && sips.fund) sipsReprice();   // the stock book needs the broker cash
   }
   function itemsOf(kind) { return oth.items.filter(function (i) { return i.kind === kind && !i.closed; }); }
+  // ---------- Gold chart: month-end value of the gold owned at the time ----------
+  // Month-end prices come from GOLDBEES (follows the Indian gold price), scaled so the latest month equals today's 24k rate.
+  var goldHist = { rows: null, range: 12, asked: false };
+  async function loadGoldHist() {
+    var r = await sb.from("gold_monthly").select("*").order("month");
+    goldHist.rows = r.data || [];
+    var last = goldHist.rows[goldHist.rows.length - 1];
+    // top up once a day: the current month's close moves until it ends
+    if (!goldHist.asked && (!last || last.month.slice(0, 7) < todayISO().slice(0, 7) || Date.now() - Date.parse(last.updated_at) > 20 * 3600e3)) {
+      goldHist.asked = true;
+      sb.functions.invoke("gold-history", { body: {} }).then(function (x) { if (x.data && x.data.ok) loadGoldHist(); });
+    }
+    renderGoldChart();
+  }
+  function renderGoldChart() {
+    var w = $("gold-chart-w"), box = $("gold-chart"); if (!w || !box) return;
+    var items = itemsOf("gold"), rows = goldHist.rows || [];
+    if (!items.length || rows.length < 2 || !oth.gold) { w.hidden = true; return; }
+    w.hidden = false;
+    var lastC = Number(rows[rows.length - 1].close), rate = Number(oth.gold.value);
+    var first = items.map(function (i) { return (i.details || {}).bought || ""; }).filter(Boolean).sort()[0] || rows[0].month;
+    var pts = rows.filter(function (r) { return r.month.slice(0, 7) >= first.slice(0, 7); }).map(function (r) {
+      var m = r.month.slice(0, 7), rm = rate * Number(r.close) / lastC, v = 0, cost = 0;
+      items.forEach(function (i) {
+        var d = i.details || {}; if (d.bought && d.bought.slice(0, 7) > m) return;
+        v += toNum(d.grams) * rm * (toNum(d.karat) || 24) / 24; cost += Number(i.invested) || 0;
+      });
+      return { m: m, v: v, cost: cost, rate: rm };
+    });
+    // the current month is shown at today's value
+    if (pts.length) { var lp = pts[pts.length - 1]; if (lp.m === todayISO().slice(0, 7)) { lp.v = items.reduce(function (x, i) { return x + itemValue(i); }, 0); lp.rate = rate; } }
+    if (goldHist.range) pts = pts.slice(-(goldHist.range + 1));
+    if (pts.length < 2) { w.hidden = true; return; }
+    var W = 1100, H = 280, L = 78, R = 16, T = 16, B = 30, n = pts.length;
+    var vals = pts.map(function (p) { return p.v; }).concat(pts.map(function (p) { return p.cost; }));
+    var mx = Math.max.apply(null, vals), mn = Math.min.apply(null, vals), pad = (mx - mn) * 0.08 || mx * 0.05; mx += pad; mn = Math.max(0, mn - pad);
+    var X = function (i) { return L + (W - L - R) * i / (n - 1); }, Y = function (v) { return T + (H - T - B) * (1 - (v - mn) / (mx - mn)); };
+    var g = ""; for (var j = 0; j <= 4; j++) { var gv = mn + (mx - mn) * j / 4; g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(gv) + '" y2="' + Y(gv) + '" stroke="var(--line)"/><text x="' + (L - 8) + '" y="' + (Y(gv) + 4) + '" text-anchor="end" font-size="11" fill="var(--muted)">' + inr.format(gv) + "</text>"; }
+    var mlab = function (m) { var p = m.split("-"); return new Date(+p[0], +p[1] - 1, 1).toLocaleDateString("en-IN", { month: "short", year: "2-digit" }); };
+    var step = Math.max(1, Math.ceil(n / 12)), xl = "";
+    pts.forEach(function (p, i) { if (i % step === 0 || i === n - 1) xl += '<text x="' + X(i) + '" y="' + (H - 8) + '" text-anchor="' + (i === n - 1 ? "end" : i === 0 ? "start" : "middle") + '" font-size="11" fill="var(--muted)">' + mlab(p.m) + "</text>"; });
+    var line = function (key, col, wd, dash) { return '<path d="' + pts.map(function (p, i) { return (i ? "L" : "M") + X(i).toFixed(1) + " " + Y(p[key]).toFixed(1); }).join(" ") + '" fill="none" stroke="' + col + '" stroke-width="' + wd + '"' + (dash ? ' stroke-dasharray="4 4"' : "") + "/>"; };
+    var dots = pts.map(function (p, i) { return '<circle cx="' + X(i).toFixed(1) + '" cy="' + Y(p.v).toFixed(1) + '" r="' + (n > 40 ? 2 : 3.5) + '" fill="var(--gold)"><title>' + mlab(p.m) + ": " + inr.format(p.v) + " (24k ₹" + Math.round(p.rate).toLocaleString("en-IN") + "/g)</title></circle>"; }).join("");
+    var lp2 = pts[n - 1], fp = pts[0];
+    box.innerHTML = '<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Gold value at each month end">' + g + line("cost", "var(--muted)", 1.4, true) + line("v", "var(--gold)", 2.2) + dots + xl +
+      '<text x="' + (W - R) + '" y="' + (Y(lp2.v) - 8).toFixed(1) + '" text-anchor="end" font-size="11" fill="var(--gold)">' + inr.format(lp2.v) + "</text></svg>";
+    var ch = lp2.v - fp.v, prev = pts[n - 2];
+    $("gold-chart-s").textContent = "This month " + (lp2.v - prev.v >= 0 ? "up " : "down ") + inr.format(Math.abs(lp2.v - prev.v)) + " on last month · " + (ch >= 0 ? "up " : "down ") + inr.format(Math.abs(ch)) + " since " + mlab(fp.m) +
+      ". Month-end values use the Indian gold price (GOLDBEES ETF), scaled to today's 24k rate; each item counts from the month it was bought.";
+  }
+  $("gold-range").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-r]"); if (!b) return;
+    goldHist.range = Number(b.dataset.r);
+    this.querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+    renderGoldChart();
+  });
   function goldGrams() { return itemsOf("gold").reduce(function (x, i) { return x + toNum((i.details || {}).grams); }, 0); }
   // Gold is valued live: grams × today's 24k rate × purity; anything else uses the value you entered
   // PF between statements: each month's contribution lands by the 20th of the next month and interest is added monthly
@@ -6054,6 +6123,7 @@
       $(tab + "-total-s").textContent = num3.format(goldGrams()) + " grams" + (oth.gold ? " · valued at " + inr.format(oth.gold.value) + "/g for 24k, NSE close of " + fmtDate(oth.gold.as_of) : "");
       kp = k("Weight", num3.format(goldGrams()) + " g", list.length + " items") + k("Gold rate (24k)", oth.gold ? inr.format(oth.gold.value) + "/g" : "–", oth.gold ? "Updated daily from SGB prices" : "Loads with tonight's price update") +
         k("Bought for", inr.format(inv), "Where entered") + k("Value today", inr.format(tot), "") ;
+      if (goldHist.rows) renderGoldChart(); else if (!goldHist.loading) { goldHist.loading = true; loadGoldHist(); }
     } else if (tab === "loans") {
       var g = list.filter(function (i) { return i.kind === "loan_given"; }).reduce(function (x, i) { return x + itemValue(i); }, 0), t = list.filter(function (i) { return i.kind === "loan_taken"; }).reduce(function (x, i) { return x + itemValue(i); }, 0);
       $(tab + "-total-s").textContent = "Net: money owed to you minus money you owe";
