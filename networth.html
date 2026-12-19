@@ -6023,12 +6023,13 @@
         '</td><td class="num"><b class="' + (mo.close < 0 ? "neg" : "") + '">' + inr2.format(mo.close) + "</b></td></tr>";
       if (open) {
         var run = mo.open;
-        if (mo.k === openDate.slice(0, 7)) h += '<tr class="bf tm-tx"><td>' + fmtDate(openDate) + '<small>Balance entered from the broker</small></td><td class="num">' + inr2.format(opening) + "</td><td></td><td></td><td></td></tr>";
+        // newest first: running balance worked out oldest to newest, then shown the other way round
         h += mo.rows.map(function (x) {
           run += x.amt;
           return '<tr class="tm-tx"><td>' + fmtDate(x.date) + "<small>" + esc(x.desc) + '</small></td><td></td><td class="num pos">' + (x.amt > 0 ? inr2.format(x.amt) : "") + '</td><td class="num neg">' + (x.amt < 0 ? inr2.format(-x.amt) : "") +
             '</td><td class="num">' + inr2.format(run) + "</td></tr>";
-        }).join("");
+        }).reverse().join("");
+        if (mo.k === openDate.slice(0, 7)) h += '<tr class="bf tm-tx"><td>' + fmtDate(openDate) + '<small>Balance entered from the broker</small></td><td class="num">' + inr2.format(opening) + "</td><td></td><td></td><td></td></tr>";
       }
       return h;
     }).join("");
