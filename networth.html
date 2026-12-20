@@ -1770,7 +1770,7 @@
       <section class="card" aria-label="Institutional flow strategy">
         <div class="head">
           <div>
-            <h2 class="k">Institutional Flow Strategy <span class="imp-tag" style="vertical-align:2px">Policy v4</span></h2>
+            <h2 class="k">Institutional Flow Strategy <span class="imp-tag" style="vertical-align:2px">Policy v5</span></h2>
             <div class="v" id="ct-total">–</div>
             <div class="s" id="ct-total-s"></div>
           </div>
@@ -1828,19 +1828,20 @@
         <details class="hl-more" style="margin-top:16px">
           <summary><h3>Rules this book follows</h3></summary>
           <ul class="ct-rules">
-            <li><b>Signal:</b> a BUY in NSE bulk or block deals by one of the 56 qualifying fund houses below, ₹5 Cr or more in a stock on the day, at ₹10 or more a share, in a stock that trades in the normal EQ series. A house qualifies with 8 or more completed copyable buys on record; names are matched with the inst.py rules, so brokers, prop desks, ODI issuers, passive funds, promoters and individuals never count. Marshall Wace and Ghisallo are excluded from v4 because a hedge fund's buy may be one leg of a long/short pair. If several houses buy the same stock on the same day, only the biggest deal counts. Tier is shown for reference only.</li>
-            <li><b>Skipped and logged:</b> trade-to-trade (BE, BZ) and other surveillance series; signals that arrive when 25 positions are already open (larger deals take the free slots first); add-ons refused under the rule below; any buy while the book is paused.</li>
-            <li><b>Entry:</b> on the first trading day after the deal only, with the limit at that day's opening price + 1%, sized at 4% of the book in whole shares. The Buy button opens after 9:15 am that day and places a buy GTT on Kite (your choice over the IPS's day order, which Kite would cancel at the close). The GTT stays on Kite until it fills or you cancel it; its Cancel button unlocks once the live price moves above the buy limit. A signal with no GTT by the end of its entry day is dropped, with no catch-up buying later. A position appears in Open positions only once Kite shows the order filled, at your real price and quantity.</li>
-            <li><b>Add-ons:</b> up to 3 positions per stock (12% at entry). A second or third opens only on a new qualifying buy, and only if the stock's last close is above the first position's entry. Each add-on has its own stops and clock.</li>
+            <li><b>Signal:</b> a BUY in NSE or BSE bulk or block deals by one of the 56 qualifying fund houses below, ₹5 Cr or more in a stock on the day, at ₹10 or more a share, in a stock that trades in the normal EQ series. A house qualifies with 8 or more completed copyable buys on record; names are matched with the inst.py rules (a BSE deal is matched to its NSE symbol by ISIN; a stock not listed on NSE is left out), so brokers, prop desks, ODI issuers, passive funds, promoters and individuals never count. Marshall Wace and Ghisallo are excluded (since v4) because a hedge fund's buy may be one leg of a long/short pair. If several houses buy the same stock on the same day, only the biggest deal counts. Tier is shown for reference only.</li>
+            <li><b>Skipped and logged:</b> trade-to-trade (BE, BZ) and other surveillance series; signals that arrive when 20 positions are already open, or when there isn't cash for a full position (smaller deals take the free slots first, policy v5); add-ons refused under the rule below; any buy while the book is paused.</li>
+            <li><b>Entry:</b> on the first trading day after the deal only, with the limit at that day's opening price + 1%, sized at 5% of the book in whole shares (policy v5; 4% before 21 Dec 2026). The Buy button opens after 9:15 am that day and places a buy GTT on Kite (your choice over the IPS's day order, which Kite would cancel at the close). The GTT stays on Kite until it fills or you cancel it; its Cancel button unlocks once the live price moves above the buy limit. A signal with no GTT by the end of its entry day is dropped, with no catch-up buying later. A position appears in Open positions only once Kite shows the order filled, at your real price and quantity.</li>
+            <li><b>Add-ons:</b> up to 3 positions per stock (15% at entry). A second or third opens only on a new qualifying buy, and only if the stock's last close is above the first position's entry. Each add-on has its own stops and clock.</li>
             <li><b>Hard stop:</b> 20% below the entry price, checked on the daily low. If a stock opens below the stop, the exit is at that open.</li>
             <li><b>Day-60 exit:</b> on the 60th trading day, exit at the close if it's still below the entry price.</li>
             <li><b>Trailing stop:</b> once a close is 30% above entry, the stop becomes 25% below the highest close and only moves up.</li>
             <li><b>Max hold:</b> 375 trading days. No profit target. Costs of 0.4% a round trip (0.2% each way) are taken off.</li>
             <li><b>Stops on Kite:</b> each stop sits on Kite as a GTT sell (CNC), placed only on shares you hold. GTTs lapse after a year, so a stop on a position held that long needs renewing. Re-check stops after a split or bonus.</li>
-            <li><b>Capital:</b> the paper book runs on a notional ₹2 lakh from 7 Dec 2026. Live money goes in as four stages of ₹2.5 lakh (₹10 lakh), one a quarter, each after the previous one passes its checks; a reminder shows 7 days before each stage is due. Stage 1 started early, on 5 Dec 2026, by your choice. Positions are sized at 4% of the live book's current value, so a new stage raises the size of the next buys, not the ones already held.</li>
+            <li><b>Capital:</b> the paper book runs on a notional ₹2 lakh from 7 Dec 2026. Live money goes in as four stages of ₹2.5 lakh (₹10 lakh), one a quarter, each after the previous one passes its checks; a reminder shows 7 days before each stage is due. Stage 1 started early, on 5 Dec 2026, by your choice. Positions are sized at 5% of the live book's current value, so a new stage raises the size of the next buys, not the ones already held.</li>
             <li><b>Drawdown pause:</b> if the book's unit value falls 20% below its peak, no new buys; existing positions keep their stops. Buying resumes when the paper book, which keeps taking every signal, is back within 10% of its own peak.</li>
             <li><b>Benchmark:</b> Nifty 500 Total Return Index, approximated as the price index plus 1.3% a year in dividends. Objective: beat it by 5 points a year after costs, over 3+ years.</li>
-            <li><b>Review:</b> after 25 closed paper trades or 6 months, whichever comes first, with no rule changes before then; the gates are judged on the paper book. A monthly report sits under Monthly report. Stop and review if hard stops pass 30% of exits after 25 exits; stop the strategy if the average excess over the Nifty 500 is negative after 40 closed trades; review signal quality if day-60 exits pass 40%.</li>
+            <li><b>Review:</b> after 25 closed paper trades or 6 months, whichever comes first, with no rule changes before then; the gates are judged on the paper book, which follows the same rules as the live book. v5 (5% positions, at most 20, smaller deals first) was adopted on 21 Dec 2026 by your decision, ahead of the first review, on the backtest of 2020 to Dec 2026; the paper book switched with it. A monthly report sits under Monthly report. Stop and review if hard stops pass 30% of exits after 25 exits; stop the strategy if the average excess over the Nifty 500 is negative after 40 closed trades; review signal quality if day-60 exits pass 40%.</li>
+            <li><b>Policy document:</b> <a href="Institutional_Flow_IPS_v5_0.md" target="_blank" rel="noopener">Institutional Flow IPS v5.0</a> (approved 20 Dec 2026, effective 21 Dec 2026), with the backtests behind each change.</li>
             <li><b>Updates:</b> every weekday at 7 pm after NSE publishes the deal files, again at 9 am, and Kite orders are checked every 15 minutes in market hours. Prices are NSE's official close.</li>
           </ul>
           <p class="muted" id="ct-fam-list" style="margin-top:8px"></p>
@@ -5165,7 +5166,7 @@
   $("mbm-more").addEventListener("click", function () { mbm.all = !mbm.all; renderMonthly(); });
 
   // ---------- Copy trades: institutional copy-trading paper book ----------
-  // The engine (server function "copytrade", 7 pm and 9 am) applies policy v4; this tab reads it and places Kite orders on click.
+  // The engine (server function "copytrade", 7 pm and 9 am) applies policy v5; this tab reads it and places Kite orders on click.
   var ct = { busy: false, famRows: [], sec: {} };
   async function loadCopy() {
     if (ct.busy) return; ct.busy = true;
@@ -5250,7 +5251,7 @@
         if (tdays.some(function (d) { return d > x.deal_date && d < today; })) return;   // its day has passed
         var dd = remAddD(x.deal_date, 1); while ([0, 6].indexOf(new Date(dd + "T00:00:00").getDay()) >= 0) dd = remAddD(dd, 1);
         if (dd < today) dd = today;
-        add({ key: "buy-" + x.id, due: dd, go: "copy", t: "Buy " + x.symbol + " (place the GTT after 9:15 am)", d: "Its only buying day under policy v4. Log in to Kite on the dashboard and keep the cash in your trading account." });
+        add({ key: "buy-" + x.id, due: dd, go: "copy", t: "Buy " + x.symbol + " (place the GTT after 9:15 am)", d: "Its only buying day under the policy. Log in to Kite on the dashboard and keep the cash in your trading account." });
       });
       items.sort(function (a, b) { return a.due < b.due ? -1 : a.due > b.due ? 1 : 0; });
       remState.items = items; renderReminders();
@@ -5295,7 +5296,7 @@
     try { var r = await sb.functions.invoke("update-prices", { body: { mode: "index", index: "nifty500" } }); if (r.data && r.data.nifty && r.data.nifty.price > 0) { ct.n500 = r.data.nifty; renderCopy(); kitePaint(); } } catch (e) {}
   }
   function renderCopy() {
-    var c = ct.cfg || { start_capital: 250000, max_open: 25, pos_pct: 0.04, start_date: null };
+    var c = ct.cfg || { start_capital: 250000, max_open: 20, pos_pct: 0.05, start_date: null };
     // Live capital = the stages recorded so far (IPS section 15); returns are measured on unit value so deposits don't count as gains
     var start = ct.cap.length ? ct.cap.reduce(function (a, x) { return a + Number(x.amount); }, 0) : Number(c.start_capital);
     // Tracking starts on the day the first Kite buy executes; before that there's no book history to show
@@ -5470,7 +5471,7 @@
     var nextSize = Number(c.pos_pct) * eq;
     // IPS section 7, step 7: keep the cash for the next buys in the trading account
     var due = ct.sigs.filter(function (x) { return x.status === "pending" && ctEntryDay(x).state !== "past" && !(ct.gtt && ct.gtt[x.id]); }).length;
-    $("ct-fund").textContent = due ? "Cash to have in your Kite account for the next buys: about " + inr.format(due * nextSize) + " (" + due + " × 4% of the book). Move it by UPI the evening before." : "";
+    $("ct-fund").textContent = due ? "Cash to have in your Kite account for the next buys: about " + inr.format(due * nextSize) + " (" + due + " × " + Math.round(Number((ct.cfg || {}).pos_pct || 0.05) * 1000) / 10 + "% of the book). Move it by UPI the evening before." : "";
     // Signals not yet bought: waiting for the next open first, then skipped, newest first within each
     var sigRows = ct.sigs.filter(function (x) { return x.status === "pending"; }).sort(function (a, b) { return (a.status === "pending" ? 0 : 1) - (b.status === "pending" ? 0 : 1) || (a.deal_date < b.deal_date ? 1 : a.deal_date > b.deal_date ? -1 : b.id - a.id); });
     $("ct-sigs").innerHTML = sigRows.length ? head([[""], ["Stock"], ["Fund house"], ["Deal price", 1], ["Buy limit", 1], ["Qty", 1], ["Live", 1], [""]]) + "<tbody>" + sigRows.map(function (x) {
@@ -5482,7 +5483,7 @@
         "<div><span>Company</span>" + esc(x.security || "") + (ct.sec[x.symbol] ? " · " + esc(ct.sec[x.symbol]) : "") + "</div>" +
         "<div><span>Their deal</span>" + ctCr(Number(x.value)) + " at " + inr2.format(x.avg_price) + " · " + esc(x.kinds) + " deal on " + fmtDate(x.deal_date) + " · tier " + (x.tier || "–") + "</div>" +
         "<div><span>Last close</span>" + (cmp ? inr2.format(cmp) + ' · <span class="' + (cmp >= Number(x.avg_price) ? "pos" : "neg") + '">' + ctPct(cmp / Number(x.avg_price) - 1) + "</span> vs their price" + (x.cmp_date ? " · " + fmtDate(x.cmp_date) : "") : "–") + "</div>" +
-        "<div><span>Entry</span>" + (ed.state === "today" ? "today only" : ed.state === "next" ? "next trading day only" : "its entry day has passed") + ": limit buy at the opening price + 1%, about " + inr.format(nextSize) + " (4% of the book). Kite cancels it at the close if unfilled.</div>" +
+        "<div><span>Entry</span>" + (ed.state === "today" ? "today only" : ed.state === "next" ? "next trading day only" : "its entry day has passed") + ": limit buy at the opening price + 1%, about " + inr.format(nextSize) + " (" + Math.round(Number((ct.cfg || {}).pos_pct || 0.05) * 1000) / 10 + "% of the book). Kite cancels it at the close if unfilled.</div>" +
         (x.note ? "<div><span>Note</span>" + esc(x.note) + "</div>" : "") +
         '<div><span>Kite</span><em class="ct-buyinfo" data-sig="' + x.id + '">–</em></div>' +
         "</div></td></tr>";
@@ -5597,7 +5598,7 @@
     return r.data || {};
   }
   function ctPending() { return (ct.sigs || []).filter(function (x) { return x.status === "pending"; }); }
-  // Policy v4: a signal is good on the first trading day after its deal only
+  // Policy (since v4): a signal is good on the first trading day after its deal only
   function ctEntryDay(x) {
     var today = todayISO(), wd = new Date(today + "T00:00:00").getDay();
     if (today <= x.deal_date) return { state: "next" };
@@ -5666,7 +5667,7 @@
       if (c2) { c2.className = "num ct-oppl " + (pl >= 0 ? "pos" : "neg"); c2.innerHTML = ctSigned(pl) + ' <span class="ct-dim">' + ctPct(lv / ep - 1) + "</span>"; }
     });
     // Buy buttons, buy limit and live prices (row) + order details (panel)
-    var paused = !!(ct.cfg && ct.cfg.paused), nextSize = Number((ct.cfg || {}).pos_pct || 0.04) * Number(ct.eqNow || (ct.cfg || {}).start_capital || 250000);
+    var paused = !!(ct.cfg && ct.cfg.paused), nextSize = Number((ct.cfg || {}).pos_pct || 0.05) * Number(ct.eqNow || (ct.cfg || {}).start_capital || 250000);
     document.querySelectorAll(".ct-buyslot").forEach(function (el) {
       var x = ctPending().find(function (y) { return String(y.id) === el.dataset.sig; }); if (!x) { el.innerHTML = ""; return; }
       var g = ct.gtt && ct.gtt[x.id], p = kt.prices[x.symbol], L = ctLimit(x), ed = ctEntryDay(x), live = st && st.live, mkt = marketOpenIST();
@@ -5748,9 +5749,9 @@
     var trig = ctSnap(ltp * 1.0026, tk, "c"); if (trig > L.lim) trig = ctSnap(Math.min(L.lim, ltp * 0.9974), tk, "f");
     kt.cur = { mode: "buy", id: id, lim: L.lim, ltp: ltp };
     $("gtt-h").textContent = "Buy GTT for " + x.symbol + " on Kite"; $("gtt-go").textContent = "Place GTT on Kite";
-    var nextSize = Number((ct.cfg || {}).pos_pct || 0.04) * Number(ct.eqNow || (ct.cfg || {}).start_capital || 250000);
+    var nextSize = Number((ct.cfg || {}).pos_pct || 0.05) * Number(ct.eqNow || (ct.cfg || {}).start_capital || 250000);
     $("gtt-top").innerHTML = "<b>" + esc(x.symbol) + "</b> · opened at " + inr2.format(L.open) + " (" + esc(L.src) + ") · live " + inr2.format(ltp) + " (" + esc(p.src) + ") · tick ₹" + tk + " · following " + esc(x.family) +
-      "<br>Buy limit (open + 1%): <b>" + inr2.format(L.lim) + "</b> · size 4% of the book ≈ " + inr.format(nextSize);
+      "<br>Buy limit (open + 1%): <b>" + inr2.format(L.lim) + "</b> · size " + Math.round(Number((ct.cfg || {}).pos_pct || 0.05) * 1000) / 10 + "% of the book ≈ " + inr.format(nextSize);
     $("gtt-trig-l").hidden = false; $("gtt-trig").value = trig.toFixed(2); $("gtt-trig").max = L.lim; $("gtt-trig").removeAttribute("min"); $("gtt-trig").step = tk;
     $("gtt-qty").value = Math.max(1, Math.floor(nextSize / L.lim)); $("gtt-lim").value = L.lim.toFixed(2); $("gtt-lim").readOnly = true; $("gtt-lim").step = tk;
     $("gtt-go").disabled = false; gttSummary(); $("gtt-dlg").showModal();
