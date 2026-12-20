@@ -57,6 +57,7 @@
     "MCD NO1": "assets/products/whisky/mcd-no1.webp",
     "MCD NO1 LUXURY": "assets/products/whisky/mcd-no1-luxury.webp",
     "ICONIQ": "assets/products/whisky/iconiq.webp",
+    "RS BARREL": "assets/products/whisky/rs-barrel.webp",
     "OAKSMITH GOLD": "assets/products/whisky/oaksmith-gold.webp",
     "RC": "assets/products/whisky/rc.webp",
     "ROYAL GREEN": "assets/products/whisky/royal-green.webp",
@@ -93,12 +94,14 @@
     "SNOSKI": "assets/products/vodka/snoski.webp",
     "SNOSKI APPLE": "assets/products/vodka/snoski-apple.webp",
     "SNOSKI JAMUN": "assets/products/vodka/snoski-jamun.webp",
+    "MAGIC MOMENTS AAM PANNA": "assets/products/vodka/magic-moments-aam-panna.webp",
     "100 PIPERS": "assets/products/overseas-spirits/100-pipers.webp",
     "BLACK & WHITE": "assets/products/overseas-spirits/black-and-white.webp",
     "BLACK DOG": "assets/products/overseas-spirits/black-dog.webp",
     "JW RED LEBEL": "assets/products/overseas-spirits/jw-red-label.webp",
     "TEACHERS HIGHLAND": "assets/products/overseas-spirits/teachers-highland.webp",
     "VAT 69": "assets/products/overseas-spirits/vat-69.webp",
+    "DEWAR'S WHITE LABEL": "assets/products/overseas-spirits/dewars-white-label.webp",
     "COSMOS FIFTY": "assets/products/country-spirits/cosmos-fifty.webp",
     "BLUE LAGOON": "assets/products/gin/blue-lagoon.webp",
     "BRO CODE": "assets/products/wine/bro-code.webp",
@@ -165,7 +168,7 @@
   function slugify(s) { return String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""); }
   function norm(s) { return String(s).toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, " ").trim(); }
   // Stock sheets sometimes spell one label two ways; fold them into one card.
-  var NAME_ALIASES = { "MAGIC MOMENTS JAMUN": "MAGIC MOMENT JAMUN" };
+  var NAME_ALIASES = { "MAGIC MOMENTS JAMUN": "MAGIC MOMENT JAMUN", "DEWAR'S WHITE LABEL,": "DEWAR'S WHITE LABEL" };
   function baseName(item) { var b = rawBase(item); return NAME_ALIASES[b] || b; }
   function rawBase(item) {
     var t = String(item).trim().toUpperCase().split(/\s+/);
