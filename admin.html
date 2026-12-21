@@ -4850,13 +4850,23 @@
     $("bvb-login").disabled = bv.busy;
     $("bvb-pick").hidden = !bv.connected;
   }
-  // Pick-up dates exactly as eBevco shows them for Malda Depot, Jhaljhalia To Nalagola. Holidays and full days can't be picked.
+  // Foreign Liquor can't be picked up the day it's ordered: the earliest pick-up is tomorrow, and after 5 pm (IST) the day
+  // after tomorrow. Country Spirits can be picked up the same day (see bvDate).
+  function flEarliest() {
+    var ist = new Date(Date.now() + (330 + new Date().getTimezoneOffset()) * 60000);
+    var add = ist.getHours() >= 17 ? 2 : 1, d = new Date(ist.getFullYear(), ist.getMonth(), ist.getDate() + add);
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  }
+  // Pick-up dates exactly as eBevco shows them for Malda Depot, Jhaljhalia To Nalagola. Holidays, full days and days too
+  // soon to order (flEarliest) can't be picked.
   async function bvLoadDates() {
     var sel = $("bvb-date"); sel.innerHTML = '<option value="">Loading dates from eBevco…</option>'; sel.disabled = true; $("bvb-dnote").textContent = "";
     var d = await exCall({ action: "bv_dates", site: "bevco" });
     if (d.session === false) { bv.connected = false; bv.msg = "Session ended"; bvShow(); toast(d.error); return; }
     if (!d.ok) { sel.innerHTML = '<option value="">Couldn\'t load dates</option>'; $("bvb-dnote").textContent = d.error || ""; return; }
     var keep = ""; try { keep = localStorage.getItem("bv_pickup") || ""; } catch (e) {}
+    var minD = flEarliest();
+    d.dates.forEach(function (x) { if (x.open && x.date < minD) { x.open = false; x.status = x.date === todayISO() ? "same day not allowed for FL" : "too late, order by 5 pm the day before"; } });
     var firstOpen = (d.dates.find(function (x) { return x.open; }) || {}).date || "";
     if (!d.dates.some(function (x) { return x.open && x.date === keep; })) keep = firstOpen;
     sel.innerHTML = d.dates.map(function (x) {
@@ -4974,6 +4984,7 @@
     if (!bv.connected) { toast("Log in to eBevco first (top of the Indent tab)."); return false; }
     var kinds = bvKinds();
     if (kinds.indexOf("FL") >= 0 && !bv.pickup) { toast("Pick the pick-up date first (top of the Indent tab)."); return false; }
+    if (kinds.indexOf("FL") >= 0 && bv.pickup < flEarliest()) { toast("Foreign Liquor can't be picked up on " + fmtDate(bv.pickup) + ": the earliest is " + fmtDate(flEarliest()) + " (next day, or the day after once it's past 5 pm). Pick another date."); bvLoadDates(); return false; }
     $("bvo-check").disabled = true; $("bvo-note").textContent = "";
     var m = await sb.from("bevco_map").select("*"); bvo.map = {}; (m.data || []).forEach(function (x) { bvo.map[x.item_name] = { brand: x.brand, ml: Number(x.ml), mrp: Number(x.mrp) }; });
     var rows = [], notes = [];
@@ -5039,6 +5050,7 @@
     if (open.length) { $("bvo-st").textContent = open.length + " item" + (open.length === 1 ? "" : "s") + " still need a match or a decision (see the eBevco column). Sort those out, then press Send to eBevco again."; return done(); }
     var kinds = ["FL", "IML"].filter(function (k) { return L.some(function (x) { return x.ok && x.kind === k; }); });
     if (!kinds.length) { $("bvo-st").textContent = "Nothing on the invoice is in stock at eBevco."; return done(); }
+    if (kinds.indexOf("FL") >= 0 && bv.pickup < flEarliest()) { $("bvo-st").textContent = "Foreign Liquor can't be picked up on " + fmtDate(bv.pickup) + " any more: the earliest is " + fmtDate(flEarliest()) + ". Pick a new date at the top of the Indent tab, then press Send to eBevco again."; bvo.rows = null; bvLoadDates(); return done(); }
     var made = [], dr = bvDraft();
     for (var i = 0; i < kinds.length; i++) {
       var k = kinds[i], ok = L.filter(function (x) { return x.ok && x.kind === k; }), name = BV_KIND_NAME[k];
