@@ -981,7 +981,7 @@
         </div>
         <div class="spacer"></div>
         <button class="ghost" id="tr-open" type="button">Transfer money</button>
-        <button class="ghost" id="ob-open" type="button">Opening balances</button>
+        <button class="ghost" id="dash-exp" type="button">Add expense</button>
       </div>
       <div class="cap-lines" id="cap-lines"></div>
       <div id="cap-warn"></div>
@@ -1113,7 +1113,6 @@
             <div class="seg" id="led-view" role="group" aria-label="Period" hidden><button type="button" data-view="month" aria-pressed="true">Month</button><button type="button" data-view="all" aria-pressed="false">Overall</button></div>
             <span class="list-total">Total <b id="list-total">₹0</b></span>
             <button class="ghost" id="export-btn" type="button">Export CSV</button>
-            <button class="primary" id="exp-add" type="button" hidden>Add expense</button>
           </div>
           <div class="fbar" id="sx-fbar" hidden><label>Category <select data-f="cat"></select></label><label>From <input type="date" data-f="from"></label><label>To <input type="date" data-f="to"></label><label>Sort <select data-f="sort"><option value="date-desc">Newest first</option><option value="date-asc">Oldest first</option><option value="amount-desc">Highest total first</option><option value="amount-asc">Lowest total first</option></select></label><button class="ghost" type="button" data-f="clear" hidden>Clear filters</button><span class="fbar-n"></span></div>
           <div class="fbar" id="si-fbar" hidden><label>Type <select data-f="cat"></select></label><label>From <select data-f="src"></select></label><label>Date from <input type="date" data-f="from"></label><label>Date to <input type="date" data-f="to"></label><label>Sort <select data-f="sort"><option value="date-desc">Newest first</option><option value="date-asc">Oldest first</option><option value="amount-desc">Highest amount first</option><option value="amount-asc">Lowest amount first</option><option value="cat-asc">Type A–Z</option><option value="cat-desc">Type Z–A</option><option value="src-asc">From A–Z</option><option value="src-desc">From Z–A</option></select></label><button class="ghost" type="button" data-f="clear" hidden>Clear filters</button><span class="fbar-n"></span></div>
@@ -1747,7 +1746,6 @@
     if (tab !== "expenses") state.expAdding = false;
     $("ledger-form-card").hidden = tab === "expenses" && !state.expAdding && !state.editing;
     $("export-btn").hidden = tab === "expenses";
-    $("exp-add").hidden = tab !== "expenses";
     $("ledger-cat-card").hidden = tab !== "expenses";
     $("inc-cat-card").hidden = tab !== "income";
   }
@@ -2346,7 +2344,6 @@
     if (x.bal.cash_hand < -0.5) warns.push("Cash not deposited is below zero: more was deposited than was collected.");
     if (x.bal.cc_used > x.bal.cc_limit + 0.5) warns.push("Cash credit used is above the limit.");
     $("cap-warn").innerHTML = warns.map(function (w) { return '<div class="msg warn" style="margin-top:10px">' + w + "</div>"; }).join("");
-    $("ob-open").textContent = o && o.frozen ? "Opening balances" : "Set opening balances";
     if (state.stmt) renderStatement();
     // This month's transfers
     var r = monthRange(state.month);
@@ -3166,7 +3163,7 @@
   }
 
   // Opening balances: editable until frozen, read-only after
-  $("ob-open").addEventListener("click", function () {
+  if ($("ob-open")) $("ob-open").addEventListener("click", function () {
     var f = $("ob-form"), o = state.cap.opening || {}; $("tr-form").hidden = true; f.hidden = !f.hidden; if (f.hidden) return;
     var locked = !!o.frozen;
     $("ob-hint").textContent = locked
@@ -6285,7 +6282,7 @@
     html += '<div class="form-actions"><button class="primary" type="submit">' + (row ? "Save changes" : "Add " + T.label) + "</button>" +
       (canCancel ? '<button class="ghost" type="button" id="cancel-edit">Cancel</button>' : "") + "</div>";
     f.innerHTML = html;
-    if (state.tab === "expenses") { $("ledger-form-card").hidden = !row && !state.expAdding; $("exp-add").textContent = state.expAdding && !row ? "Close form" : "Add expense"; }
+    if (state.tab === "expenses") { $("ledger-form-card").hidden = !row && !state.expAdding; }
     if (canCancel) $("cancel-edit").addEventListener("click", function () { state.editing = null; state.expAdding = false; renderForm(); });
   }
   function fieldHTML(fd, row) {
@@ -6513,9 +6510,11 @@
     }
   });
 
-  $("exp-add").addEventListener("click", function () {
-    state.editing = null; state.expAdding = !state.expAdding; renderForm();
-    if (state.expAdding) { $("ledger-form-card").scrollIntoView({ behavior: "smooth", block: "start" }); var a = $("f-amount"); if (a) setTimeout(function () { a.focus(); }, 300); }
+  // Add expense lives on the Monthly dashboard: it opens the Expenses form ready to fill
+  $("dash-exp").addEventListener("click", function () {
+    selectTab("expenses"); state.editing = null; state.expAdding = true; renderForm();
+    $("ledger-form-card").hidden = false;
+    $("ledger-form-card").scrollIntoView({ behavior: "smooth", block: "start" }); var a = $("f-amount"); if (a) setTimeout(function () { a.focus(); }, 300);
   });
   $("export-btn").addEventListener("click", function () {
     var T = LEDGERS[state.tab], rows = (state.tab === "expenses" || state.tab === "income") && state.ledShown ? state.ledShown : ledRows(state.tab);
