@@ -5731,27 +5731,20 @@
     ]);
     var seen = {}, open = [];
     (q[1].data || []).concat(q[0].data || []).forEach(function (o) {
-      var sig = ordSig(o); if (seen[sig]) { o.dupOf = seen[sig]; } else seen[sig] = o.id;
+      var sig = ordSig(o);
+      if (seen[sig]) { o.dupOf = seen[sig].id; if (!seen[sig].pickup && o.pickup) seen[sig].pickup = o.pickup; } else seen[sig] = o;
       if (o.created_at && String(o.created_at).slice(0, 10) > p.date) return;  // ordered after this day
       open.push(o);
     });
-    var cands = open.filter(function (o) { return !o.dupOf; });
-    // Which orders arrived, unless ticked by hand: orders already received on this date, then the others whose pick-up is
-    // due, latest pick-up first, while the StockIn still left covers at least half of the order's bottles
-    if (!p.recSel) {
-      p.recSel = {};
-      var left = {}; Object.keys(got).forEach(function (k) { left[k] = got[k].b; });
-      var take = function (o) {
-        var need = 0, have = 0;
-        (o.items || []).forEach(function (it) { var k = cleanName(it.name), b = ordBottles(it) || 0; need += b; have += Math.min(b, left[k] || 0); });
-        if (o.status !== "received" && (!need || have < need / 2)) return;
-        (o.items || []).forEach(function (it) { var k = cleanName(it.name); if (left[k]) left[k] = Math.max(0, left[k] - (ordBottles(it) || 0)); });
-        p.recSel["i" + o.id] = true;
-      };
-      cands.filter(function (o) { return o.status === "received"; }).forEach(take);
-      cands.filter(function (o) { return o.status !== "received" && (!o.pickup || o.pickup <= p.date); })
-        .sort(function (a, b) { return String(b.pickup || "").localeCompare(String(a.pickup || "")) || String(b.created_at).localeCompare(String(a.created_at)); }).forEach(take);
-    }
+    // A day's report is matched with the orders whose pick-up date is that day (plus any already received on it).
+    // An order with no pick-up date (marked as ordered by hand) is taken only when StockIn covers at least half of it.
+    var covered = function (o) {
+      var need = 0, have = 0;
+      (o.items || []).forEach(function (it) { var k = cleanName(it.name), b = ordBottles(it) || 0; need += b; have += Math.min(b, got[k] ? got[k].b : 0); });
+      return need > 0 && have >= need / 2;
+    };
+    var cands = open.filter(function (o) { return !o.dupOf && (o.status === "received" || o.pickup === p.date || (!o.pickup && covered(o))); });
+    if (!p.recSel) { p.recSel = {}; cands.forEach(function (o) { p.recSel["i" + o.id] = true; }); }
     var ord = {}, unknown = [], sel = cands.filter(function (o) { return p.recSel["i" + o.id]; });
     sel.forEach(function (o) { (o.items || []).forEach(function (it) {
       var k = cleanName(it.name), b = ordBottles(it); ord[k] = ord[k] || { name: it.name, b: 0, n: null };
@@ -5771,7 +5764,7 @@
 
     // ---- what the panel shows ----
     var waiting = cands.filter(function (o) { return !p.recSel["i" + o.id]; });
-    var pick = cands.length ? '<div class="rec-src"><b>Orders in this delivery</b> <span class="muted">(ticked automatically when StockIn covers them; untick one that hasn\'t come, tick one that has)</span>' +
+    var pick = cands.length ? '<div class="rec-src"><b>Orders in this delivery</b> <span class="muted">(pick-up on ' + esc(fmtDate(p.date)) + '; untick one that didn\'t come)</span>' +
       cands.map(function (o) {
         var b = (o.items || []).reduce(function (a, it) { return a + (ordBottles(it) || 0); }, 0);
         return '<div class="rec-row"><label class="rec-opt"><input type="checkbox" data-recsel="i' + o.id + '"' + (p.recSel["i" + o.id] ? " checked" : "") + "> " +
@@ -5780,7 +5773,7 @@
           '</label><button type="button" class="link-btn" data-recgone="' + o.id + '">not coming (cancel)</button></div>';
       }).join("") + "</div>" : "";
     var body;
-    if (!totalIn && !sel.length) body = '<div class="msg ok">No purchases in this file.' + (waiting.length ? " " + waiting.length + " order" + (waiting.length > 1 ? "s stay" : " stays") + " open, waiting for delivery." : "") + "</div>";
+    if (!totalIn && !sel.length) body = '<div class="msg ok">No purchases in this file.' + (waiting.length ? " " + waiting.length + " order" + (waiting.length > 1 ? "s" : "") + " with pick-up on this day " + (waiting.length > 1 ? "stay" : "stays") + " open." : "") + "</div>";
     else if (!bad.length) body = '<div class="msg ok"><b>Purchases match.</b> StockIn equals the order' + (sel.length > 1 ? "s" : "") + " for every item (" + num.format(totalIn) + " bottles).</div>";
     else {
       var short = bad.filter(function (r) { return r.diff < 0; }).length, extra = bad.length - short;
