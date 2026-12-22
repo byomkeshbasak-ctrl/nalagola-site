@@ -830,6 +830,11 @@
   .tab:hover { color: var(--text); }
   .tab[aria-selected="true"] { color: var(--text); font-weight: 600; border-color: var(--gold); }
   .tab:focus-visible { outline-offset: -3px; border-radius: 6px 6px 0 0; }
+  /* wide screens: all tabs on one row, sharing the width; text and padding shrink a little rather than wrap */
+  @media (min-width: 900px) {
+    .tabs { flex-wrap: nowrap; justify-content: space-between; gap: 0; }
+    .tab { flex: 0 1 auto; min-width: 0; padding: 10px clamp(4px, 0.7vw, 12px) 9px; font-size: clamp(0.74rem, 0.95vw, 0.95rem); }
+  }
   .seg { border-color: var(--line-strong); border-radius: 10px; }
   .seg button { min-height: 34px; padding: 6px 12px; }
   .seg button:hover { color: var(--text); }
