@@ -356,6 +356,30 @@
   .due-led tr.bf td { background: rgba(255,255,255,0.02); }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   /* Indent */
+  .tx-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 12px; }
+  .tx-head h2 { margin: 0 auto 0 0; }
+  .tx-head select { padding: 8px 10px; font-size: 0.88rem; }
+  .tx-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin-bottom: 12px; flex-wrap: wrap; }
+  .tx-seg button { background: transparent; border: 0; border-right: 1px solid var(--line); color: var(--muted); padding: 8px 14px; font-size: 0.86rem; cursor: pointer; border-radius: 0; }
+  .tx-seg button:last-child { border-right: 0; }
+  .tx-seg button.on { background: var(--gold); color: #1b1a17; font-weight: 600; }
+  table.tx { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+  table.tx th { text-align: right; font-weight: 600; color: var(--muted); font-size: 0.76rem; padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  table.tx th:first-child { text-align: left; }
+  table.tx td { padding: 5px 10px; border-bottom: 1px solid rgba(255,255,255,.04); vertical-align: top; }
+  table.tx td.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  table.tx tr.h td { font-weight: 700; color: var(--gold); padding-top: 14px; border-bottom: 1px solid var(--line); }
+  table.tx tr.s td:first-child { font-weight: 600; }
+  table.tx tr.t td { font-weight: 700; border-top: 1px solid var(--line); }
+  table.tx tr.g td { font-weight: 700; color: var(--gold); border-top: 2px solid var(--line); font-size: 0.92rem; }
+  table.tx tr.w td { color: #e3a65f; }
+  table.tx td.l1 { padding-left: 26px; } table.tx td.l2 { padding-left: 42px; }
+  table.tx td small { display: block; color: var(--muted); font-size: 0.72rem; margin-top: 1px; }
+  table.tx input { width: 130px; padding: 5px 8px; text-align: right; font-size: 0.84rem; margin: 0 !important; display: inline-block; vertical-align: middle; }
+  table.tx input.note { width: 100%; min-width: 180px; text-align: left; }
+  .tx-notes { margin-top: 14px; font-size: 0.8rem; color: var(--muted); line-height: 1.5; }
+  .tx-notes li { margin: 3px 0 3px 18px; }
+  @media print { body * { visibility: hidden; } #pane-itax, #pane-itax * { visibility: visible; } #pane-itax { position: absolute; left: 0; top: 0; width: 100%; } .tx-head button, .tx-head select, .tx-seg { display: none !important; } table.tx td, table.tx th { color: #000 !important; } }
   .ind-sum { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
   .ind-sum div { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
   .ind-sum .l { font-size: 0.72rem; color: var(--muted); }
@@ -1323,7 +1347,23 @@
       </div>
     </section>
     <section id="pane-itax" role="tabpanel" aria-labelledby="tab-itax" hidden>
-      <div class="card"><h2>Income Tax statements</h2><p class="muted">Nothing here yet.</p></div>
+      <div class="card">
+        <div class="tx-head">
+          <h2>Income Tax statements</h2>
+          <label>Year <select id="tx-fy"><option value="2026-27">FY 2026-27 (Tax Year 2026-27)</option><option value="2025-26">FY 2025-26 (audited)</option></select></label>
+          <button class="ghost" type="button" id="tx-csv">Export CSV</button>
+          <button class="ghost" type="button" id="tx-print">Print</button>
+        </div>
+        <div class="tx-seg" id="tx-seg">
+          <button type="button" data-txv="pl" class="on">Profit and Loss (Part A-Trading, Part A-P&amp;L)</button>
+          <button type="button" data-txv="bs">Balance Sheet (Part A-BS)</button>
+          <button type="button" data-txv="dep">Depreciation</button>
+          <button type="button" data-txv="in">Figures to enter</button>
+        </div>
+        <p class="hint" id="tx-basis">Loading…</p>
+        <div class="table-wrap" role="region" aria-label="Income tax statement" tabindex="0"><table class="tx" id="tx-table"></table></div>
+        <div class="tx-notes" id="tx-notes"></div>
+      </div>
     </section>
 
     <!-- ===== Bar counter ===== -->
@@ -1699,6 +1739,7 @@
     $("pane-itax").hidden = tab !== "itax";
     if (tab === "bar") renderBar();
     if (tab === "stmt") loadStatement().then(epInit);
+    if (tab === "itax") txLoad();
     if (tab === "indent") loadIndent();
     if (tab === "items") loadOrders();
     if (LEDGERS[tab]) { renderForm(); renderLedger(); }
@@ -1713,6 +1754,321 @@
     $("inc-cat-card").hidden = tab !== "income";
   }
   document.querySelectorAll(".tab").forEach(function (t) { t.addEventListener("click", function () { selectTab(t.dataset.tab); }); });
+
+  // ---------- Income Tax statements: Profit and Loss and Balance Sheet in the ITR-3 layout ----------
+  // ITR-3 Part A-Trading Account, Part A-P&L and Part A-BS, headings as in the ITR-3 for AY 2026-27 (the Tax Year
+  // 2026-27 forms under the Income-tax Act, 2025 aren't out yet). FY 2025-26 is the audited accounts (Srivastava &
+  // Associates, 3 Sep 2026); FY 2026-27 is built from the shop records from 1 Oct 2026 plus the figures entered under
+  // "Figures to enter" (April to September 2026, and what the tracker doesn't hold).
+  var TX_PY = { // audited, year ended 31 Mar 2026
+    sales: 54011197, bar: 0, open: 2275816, purch: 51428346, close: 2305600, carriage: 117240,
+    oi_comm: 0, oi_other: 0, power: 98630, rep_bldg: 35600, salary: 514800, welfare: 17856, commission: 0, prof: 18000,
+    travel: 59365, conveyance: 0, phone: 12352, donation: 4250, rates: 8000, audit: 15000, other: 51305, interest: 252740, dep: 266704,
+    capOpen: 1867979, capIn: 2136832, direct: 119520, drawings: 145600, capital: 5119524,
+    carLoan: 1152550, cc: 592136, creditors: 39600, provTax: 37920.27, provOther: 15000,
+    grossBlock: 1739704, invest: 2588298, debtors: 0, cash: 17183.27, bank: 52386, revenue: 519908, advances: 355
+  };
+  var TX_BLOCKS = [ // W.D.V. at 31 Mar 2026 per the audited accounts; books depreciate additions for the full year
+    { k: "car", n: "Car", rate: 0.15, wdv: 1199278 },
+    { k: "furn", n: "Furniture & Fixture", rate: 0.10, wdv: 202535 },
+    { k: "comp", n: "Computer & Accessories", rate: 0.40, wdv: 40800 },
+    { k: "elec", n: "Electronic Equipments", rate: 0.15, wdv: 30387 }
+  ];
+  // Tracker expense categories -> ITR-3 lines
+  var TX_EXP = { "Transport": "carriage", "Electricity": "power", "Repairs and Maintenance": "rep_bldg", "Repairs": "rep_bldg", "Shop construction & renovation": "rep_bldg",
+    "Salary": "salary", "Tea": "welfare", "Bribes & commission": "commission", "Audit fees": "audit", "Interest payment": "interest",
+    "Discount": "other", "Misc": "other", "Breakage": "other", "Shop equipment": "fa_comp" };
+  var TX_OI = { "Distributor incentive": "oi_comm", "Scrap sale": "oi_other", "Other": "oi_other", "Rent received": "direct" };
+  // Figures entered by hand (table itax_inputs): [key, label, group, hint]
+  var TX_IN = [
+    ["add_sales", "Sale of goods not in the tracker", "Trading account", "April to September 2026 sales from the sales register (the tracker starts on 1 Oct 2026)"],
+    ["add_bar_sales", "Bar counter sales not in the tracker", "Trading account", ""],
+    ["add_purchases", "Purchases not in the tracker", "Trading account", "April to September 2026. AIS shows ₹2,31,41,615 from WBSBCL; enter it with the same months' sales"],
+    ["close_override", "Closing stock (leave 0 to use the stock report)", "Trading account", "Only if the year-end physical count differs"],
+    ["add_carriage", "Carriage inward", "Expenses", "Transport paid before Oct 2026"],
+    ["add_power", "Power and fuel (electricity)", "Expenses", ""],
+    ["add_rep_bldg", "Repairs to building", "Expenses", ""],
+    ["add_salary", "Salaries and wages", "Expenses", ""],
+    ["add_welfare", "Workmen and staff welfare (tea and tiffin)", "Expenses", ""],
+    ["add_prof", "Professional fees (accounting charges)", "Expenses", "Not in the tracker"],
+    ["add_travel", "Traveling expenses", "Expenses", "Not in the tracker"],
+    ["add_conveyance", "Conveyance expenses", "Expenses", "Not in the tracker"],
+    ["add_phone", "Telephone and internet", "Expenses", "Not in the tracker"],
+    ["add_donation", "Donation and subscription", "Expenses", "Not in the tracker"],
+    ["add_rates", "Rates and taxes (licence renewal, trade licence)", "Expenses", "Not in the tracker"],
+    ["add_audit", "Audit fee", "Expenses", "Year-end provision if not yet paid"],
+    ["add_other", "Other expenses (printing, stationery, software, general)", "Expenses", ""],
+    ["add_bank_charges", "Bank charges", "Expenses", "From the bank and cash credit statements"],
+    ["add_interest", "Interest (cash credit, car loan)", "Expenses", "From the SBI statements; the tracker only has what was entered"],
+    ["add_oi_comm", "Commission received (distributor incentive)", "Other income", ""],
+    ["add_oi_other", "Any other business income (scrap sale)", "Other income", ""],
+    ["add_fa_comp", "Computer additions not in the tracker", "Fixed assets", "The tracker's 'Shop equipment' expenses are added here automatically"],
+    ["add_fa_furn", "Furniture additions", "Fixed assets", ""],
+    ["add_fa_elec", "Electronic equipment additions", "Fixed assets", ""],
+    ["add_fa_car", "Vehicle additions", "Fixed assets", ""],
+    ["capital_introduced", "Capital introduced", "Capital account", "Money or assets brought into the business"],
+    ["income_direct", "Personal income credited to capital", "Capital account", "Dividend, interest, capital gains; rent from the tracker is added automatically"],
+    ["drawings", "Drawings", "Capital account", "Money taken out for personal use"],
+    ["car_loan", "Car loan (SBI) balance", "Balance sheet", "From the latest loan statement"],
+    ["cc_override", "Cash credit balance (leave 0 to use the tracker)", "Balance sheet", ""],
+    ["creditors", "Sundry creditors and salary payable", "Balance sheet", ""],
+    ["prov_tax", "Provision for income tax", "Balance sheet", ""],
+    ["prov_other", "Other provisions (audit fee payable)", "Balance sheet", ""],
+    ["investments", "Investments in shares (at cost)", "Balance sheet", ""],
+    ["tds_recoverable", "TDS / TCS recoverable", "Balance sheet", "From AIS / Form 26AS"],
+    ["add_bank", "Other bank balances", "Balance sheet", "SB accounts not in the tracker"],
+    ["add_cash", "Cash adjustment", "Balance sheet", "If cash in hand differs from the tracker"]
+  ];
+  var tx = { fy: "2026-27", view: "pl", d: null, inp: {} };
+  function txRange(fy) { var y = +fy.slice(0, 4); return { from: y + "-04-01", to: (y + 1) + "-03-31" }; }
+  async function txLoad() {
+    tx.fy = $("tx-fy").value;
+    if (tx.fy === "2025-26") { tx.d = null; return txRender(); }
+    $("tx-basis").textContent = "Loading the shop records…";
+    var r = txRange(tx.fy), to = r.to < todayISO() ? r.to : todayISO();
+    var q = await Promise.all([
+      sb.from("daily_report_summary").select("report_date, sales_value, stock_in_cost, cost_value, closing_value_cost").gte("report_date", r.from).lte("report_date", to).order("report_date"),
+      sb.from("expenses").select("category, amount").gte("expense_date", r.from).lte("expense_date", to),
+      sb.from("other_income").select("category, amount").gte("income_date", r.from).lte("income_date", to),
+      sb.from("daily_ledger").select("bar_collection").gte("ledger_date", r.from).lte("ledger_date", to),
+      sb.from("bar_online").select("amount").gte("collection_date", r.from).lte("collection_date", to),
+      sb.from("bar_expenses").select("amount").gte("expense_date", r.from).lte("expense_date", to),
+      sb.from("business_capital").select("as_of, parts").gte("as_of", r.from).lte("as_of", to).order("as_of", { ascending: false }).limit(1),
+      sb.from("itax_inputs").select("key, amount, note").eq("fy", tx.fy)
+    ]);
+    var bad = q.find(function (x) { return x.error; });
+    if (bad) { $("tx-basis").textContent = "Couldn't load: " + bad.error.message; return; }
+    var sum = function (rows, f) { return (rows || []).reduce(function (a, x) { return a + (Number(x[f]) || 0); }, 0); };
+    var drs = q[0].data || [], last = drs[drs.length - 1], first = drs[0];
+    var d = { from: r.from, to: to, asOf: last ? last.report_date : to, sales: sum(drs, "sales_value"), purch: sum(drs, "stock_in_cost"), close: last ? Number(last.closing_value_cost) || 0 : 0, firstDay: first ? first.report_date : null,
+      openTracker: first ? (Number(first.closing_value_cost) || 0) - (Number(first.stock_in_cost) || 0) + (Number(first.cost_value) || 0) : 0,
+      bar: sum(q[3].data, "bar_collection") + sum(q[4].data, "amount"), barPurch: sum(q[5].data, "amount"), exp: {}, oi: {}, unmapped: {}, cap: null };
+    (q[1].data || []).forEach(function (x) { var k = TX_EXP[x.category]; if (k) d.exp[k] = (d.exp[k] || 0) + Number(x.amount); else d.unmapped[x.category] = (d.unmapped[x.category] || 0) + Number(x.amount); });
+    (q[2].data || []).forEach(function (x) { var k = TX_OI[x.category] || "oi_other"; d.oi[k] = (d.oi[k] || 0) + Number(x.amount); });
+    Object.keys(d.unmapped).forEach(function (c) { d.exp.other = (d.exp.other || 0) + d.unmapped[c]; });
+    var cp = q[6].data && q[6].data[0];
+    if (cp) { d.cap = { asOf: cp.as_of }; (cp.parts || []).forEach(function (p) { d.cap[p.k] = Number(p.a) || 0; }); }
+    tx.inp = {}; (q[7].data || []).forEach(function (x) { tx.inp[x.key] = { a: Number(x.amount) || 0, note: x.note || "" }; });
+    tx.d = d; txRender();
+  }
+  var txI = function (k) { return tx.inp[k] ? tx.inp[k].a : 0; };
+  // The year's figures, line by line (cy = this year, py = audited FY 2025-26)
+  function txCompute() {
+    var d = tx.d, P = TX_PY;
+    if (!d) return null;
+    var fullYear = txI("add_sales") || txI("add_purchases") || !d.firstDay, start = fullYear ? d.from : d.firstDay;
+    var days = Math.max(1, Math.round((new Date(d.to) - new Date(start)) / 864e5) + 1), part = Math.min(1, days / 365);
+    var e = function (k) { return (d.exp[k] || 0) + txI("add_" + k); };
+    var add = { comp: (d.exp.fa_comp || 0) + txI("add_fa_comp"), furn: txI("add_fa_furn"), elec: txI("add_fa_elec"), car: txI("add_fa_car") };
+    var blocks = TX_BLOCKS.map(function (b) { var a = add[b.k] || 0, full = Math.round((b.wdv + a) * b.rate), dep = Math.round(full * part); return Object.assign({}, b, { add: a, full: full, dep: dep, close: b.wdv + a - dep }); });
+    var c = {
+      sales: d.sales + txI("add_sales"), bar: d.bar + txI("add_bar_sales"),
+      // until April-September is entered, the year starts from the stock on the tracker's first day
+      open: fullYear ? P.close : d.openTracker, openFrom: start, purch: d.purch + d.barPurch + txI("add_purchases"),
+      close: txI("close_override") || d.close, carriage: e("carriage"), oi_comm: (d.oi.oi_comm || 0) + txI("add_oi_comm"), oi_other: (d.oi.oi_other || 0) + txI("add_oi_other"),
+      power: e("power"), rep_bldg: e("rep_bldg"), salary: e("salary"), welfare: e("welfare"), commission: d.exp.commission || 0, prof: txI("add_prof"),
+      travel: txI("add_travel"), conveyance: txI("add_conveyance"), phone: txI("add_phone"), donation: txI("add_donation"), rates: txI("add_rates"),
+      audit: e("audit"), other: (d.exp.other || 0) + txI("add_other") + txI("add_bank_charges"), interest: e("interest"),
+      dep: blocks.reduce(function (a, b) { return a + b.dep; }, 0), blocks: blocks, part: part, days: days
+    };
+    c.gp = c.sales + c.bar + c.close - c.open - c.purch - c.carriage;
+    c.exp = c.power + c.rep_bldg + c.salary + c.welfare + c.commission + c.prof + c.travel + c.conveyance + c.phone + c.donation + c.rates + c.audit + c.other;
+    c.pbidt = c.gp + c.oi_comm + c.oi_other - c.exp; c.np = c.pbidt - c.interest - c.dep;
+    var cap = d.cap || {};
+    c.capOpen = P.capital; c.capIn = txI("capital_introduced"); c.direct = (d.oi.direct || 0) + txI("income_direct"); c.drawings = txI("drawings");
+    c.capital = c.capOpen + c.capIn + c.np + c.direct - c.drawings;
+    c.carLoan = txI("car_loan"); c.cc = txI("cc_override") || Math.max(0, -(cap.cash_credit || 0));
+    c.creditors = txI("creditors"); c.provTax = txI("prov_tax"); c.provOther = txI("prov_other");
+    c.grossBlock = TX_BLOCKS.reduce(function (a, b) { return a + b.wdv; }, 0) + blocks.reduce(function (a, b) { return a + b.add; }, 0);
+    c.invest = txI("investments"); c.debtors = cap.dues || 0;
+    c.cash = (cap.cash_hand || 0) + (cap.remaining || 0) + txI("add_cash"); c.bank = (cap.bank || 0) + txI("add_bank");
+    c.revenue = txI("tds_recoverable"); c.advances = cap.bevco || 0;
+    return c;
+  }
+  function txTot(o) {
+    var o2 = Object.assign({}, o);
+    o2.gp = o.gp != null ? o.gp : o.sales + o.bar + o.close - o.open - o.purch - o.carriage;
+    o2.exp = o.power + o.rep_bldg + o.salary + o.welfare + o.commission + o.prof + o.travel + o.conveyance + o.phone + o.donation + o.rates + o.audit + o.other;
+    o2.pbidt = o2.gp + o.oi_comm + o.oi_other - o2.exp; o2.np = o2.pbidt - o.interest - o.dep;
+    o2.loans = o.carLoan + o.cc; o2.sources = o.capital + o2.loans;
+    o2.netBlock = o.grossBlock - o.dep;
+    o2.ca = o.close + o.debtors + o.cash + o.bank; o2.la = o.advances + o.revenue; o2.cur = o2.ca + o2.la;
+    o2.cl = o.creditors; o2.prov = o.provTax + o.provOther; o2.clp = o2.cl + o2.prov; o2.nca = o2.cur - o2.clp;
+    o2.apps = o2.netBlock + o.invest + o2.nca;
+    return o2;
+  }
+  // Rows: [label, key or function(o), style, level, note]
+  function txRows(view) {
+    if (view === "pl") return [
+      ["Part A-Trading Account", null, "h"],
+      ["Revenue from operations", null, "s"],
+      ["Sale of goods", "sales", "", 1, "Sales register; from 1 Oct 2026 the daily stock reports"],
+      ["Other operating revenues (bar counter)", "bar", "", 1, "Bar counter cash and online collections"],
+      ["Duties, taxes and cess received", function () { return 0; }, "", 1, "None (not registered under GST)"],
+      ["Total revenue from operations", function (o) { return o.sales + o.bar; }, "t"],
+      ["Closing stock: stock-in-trade", "close", "", 0, "At cost, from the last stock report"],
+      ["Total of credits", function (o) { return o.sales + o.bar + o.close; }, "t"],
+      ["Opening stock: stock-in-trade", "open", "", 0, "1 Apr 2026: ₹23,05,600 (audited). Until April to September is entered, the stock at the start of the tracker is used"],
+      ["Purchases (net of refunds and duty or tax)", "purch", "", 0, "WBSBCL purchases at cost; bar counter purchases included"],
+      ["Direct expenses: carriage inward", "carriage", "", 0, "Transport"],
+      ["Duties and taxes paid on purchases", function () { return 0; }, "", 0, "Included in the WBSBCL purchase price"],
+      ["Gross profit, transferred to P&L", "gp", "g"],
+      ["Part A-P&L", null, "h"],
+      ["Gross profit transferred from Trading Account", "gp", "s"],
+      ["Other income: commission (distributor incentive)", "oi_comm", "", 1],
+      ["Other income: any other income (scrap sale and others)", "oi_other", "", 1],
+      ["Total of credits to profit and loss account", function (o) { return o.gp + o.oi_comm + o.oi_other; }, "t"],
+      ["Power and fuel", "power", "", 1, "Electricity"],
+      ["Repairs to building", "rep_bldg", "", 1],
+      ["Compensation to employees: salaries and wages", "salary", "", 1],
+      ["Workmen and staff welfare expenses", "welfare", "", 1, "Tea and tiffin"],
+      ["Commission: to others", "commission", "", 1, "Tracker 'Bribes & commission'. See the notes below"],
+      ["Professional / consultancy fees", "prof", "", 1, "Accounting charges"],
+      ["Traveling expenses other than on foreign traveling", "travel", "", 1],
+      ["Conveyance expenses", "conveyance", "", 1],
+      ["Telephone expenses", "phone", "", 1],
+      ["Donation", "donation", "", 1],
+      ["Rates and taxes paid to Government or local body", "rates", "", 1, "Licence renewal and trade licence fees"],
+      ["Audit fee", "audit", "", 1],
+      ["Other expenses", "other", "", 1, "Discounts, breakage, printing, stationery, software, bank charges, general"],
+      ["Profit before interest, depreciation and taxes", "pbidt", "t"],
+      ["Interest: paid in India to others", "interest", "", 1, "Cash credit and car loan interest"],
+      ["Depreciation and amortisation", "dep", "", 1, "Books: written down value, additions for the full year"],
+      ["Net profit before taxes", "np", "g"],
+      ["Provision for current tax", function () { return 0; }, "", 1, "Carried in the balance sheet, not charged to P&L (as last year)"],
+      ["Profit after tax, carried to proprietor's capital account", "np", "t"]
+    ];
+    if (view === "bs") return [
+      ["Part A-BS", null, "h"],
+      ["I. Sources of funds", null, "s"],
+      ["Proprietor's capital", null, "s", 1],
+      ["Opening balance", "capOpen", "", 2],
+      ["Add: capital introduced", "capIn", "", 2],
+      ["Add: net profit for the year", "np", "", 2],
+      ["Add: personal income credited directly", "direct", "", 2, "Rent, dividend, interest, capital gains (credited to capital as last year)"],
+      ["Less: drawings", function (o) { return -o.drawings; }, "", 2],
+      ["Proprietor's fund", "capital", "t", 1],
+      ["Secured loans: rupee loans from banks", null, "s", 1],
+      ["Car loan, State Bank of India", "carLoan", "", 2],
+      ["Cash credit, State Bank of India", "cc", "", 2],
+      ["Total loan funds", "loans", "t", 1],
+      ["Total sources of funds", "sources", "g"],
+      ["II. Application of funds", null, "s"],
+      ["Fixed assets: gross block (W.D.V. plus additions)", "grossBlock", "", 1],
+      ["Less: depreciation", function (o) { return -o.dep; }, "", 1],
+      ["Net block", "netBlock", "t", 1],
+      ["Investments: long-term, equity shares at cost", "invest", "", 1],
+      ["Current assets", null, "s", 1],
+      ["Inventories: stock-in-trade", "close", "", 2],
+      ["Sundry debtors", "debtors", "", 2, "Credit given to customers"],
+      ["Cash in hand", "cash", "", 2],
+      ["Balance with banks", "bank", "", 2],
+      ["Loans and advances", null, "s", 1],
+      ["Advances recoverable in cash or kind (WBSBCL wallet)", "advances", "", 2],
+      ["Balance with revenue authorities (TDS / TCS)", "revenue", "", 2],
+      ["Total current assets, loans and advances", "cur", "t", 1],
+      ["Current liabilities: sundry creditors (incl. salary payable)", "creditors", "", 1],
+      ["Provisions: income tax", "provTax", "", 1],
+      ["Provisions: others (audit fee)", "provOther", "", 1],
+      ["Total current liabilities and provisions", "clp", "t", 1],
+      ["Net current assets", "nca", "t", 1],
+      ["Total application of funds", "apps", "g"]
+    ];
+    return [];
+  }
+  function txVal(row, o) { var k = row[1]; return typeof k === "function" ? k(o) : o[k]; }
+  var txFmt = function (v) { if (v == null || isNaN(v)) return "–"; var r = Math.round(v) || 0; return r < 0 ? "(" + inr.format(-r) + ")" : inr.format(r); };
+  function txRender() {
+    var cyRaw = tx.fy === "2026-27" ? txCompute() : null, py = txTot(TX_PY), cy = cyRaw ? txTot(cyRaw) : null, v = tx.view;
+    var tbl = $("tx-table"), notes = $("tx-notes");
+    document.querySelectorAll("#tx-seg button").forEach(function (b) { b.classList.toggle("on", b.dataset.txv === v); });
+    if (tx.fy === "2025-26") {
+      $("tx-basis").textContent = "FY 2025-26 as audited by Srivastava & Associates (UDIN 26306422NNGSNV8821, 3 Sep 2026), regrouped into the ITR-3 lines.";
+    } else if (cy) {
+      var d = tx.d;
+      $("tx-basis").textContent = "FY 2026-27, " + fmtDate(cyRaw.openFrom) + " to " + fmtDate(d.asOf) + " (" + cyRaw.days + " days): shop records from " + fmtDate(START_DATE) + " plus the figures under 'Figures to enter'. Balances as of " + (d.cap ? fmtDate(d.cap.asOf) : "–") + ". A working draft for the CA, not audited.";
+    }
+    if (v === "in") return txRenderInputs(cyRaw);
+    if (v === "dep") return txRenderDep(cyRaw);
+    var cols = cy ? ["Particulars", "FY 2026-27 (to " + fmtDate(tx.d.asOf) + ")", "FY 2025-26 (audited)"] : ["Particulars", "FY 2025-26 (audited)"];
+    tbl.innerHTML = "<thead><tr>" + cols.map(function (c) { return "<th>" + esc(c) + "</th>"; }).join("") + "</tr></thead><tbody>" + txRows(v).map(function (r) {
+      var cls = r[2] || "", lvl = r[3] ? " l" + r[3] : "", note = r[4] ? "<small>" + esc(r[4]) + "</small>" : "";
+      if (r[1] == null) return '<tr class="' + cls + '"><td class="' + lvl + '" colspan="' + cols.length + '">' + esc(r[0]) + "</td></tr>";
+      return '<tr class="' + cls + '"><td class="' + lvl + '">' + esc(r[0]) + note + "</td>" + (cy ? '<td class="n">' + txFmt(txVal(r, cy)) + "</td>" : "") + '<td class="n">' + txFmt(txVal(r, py)) + "</td></tr>";
+    }).join("") + (v === "bs" && cy ? '<tr class="w"><td>Difference still to reconcile (sources less application)</td><td class="n">' + txFmt(cy.sources - cy.apps) + '</td><td class="n">' + txFmt(py.sources - py.apps) + "</td></tr>" : "") + "</tbody>";
+    var n = [];
+    if (cy) {
+      if (!txI("add_sales") && !txI("add_purchases")) n.unshift("These figures cover only the months in the shop records (from " + fmtDate(START_DATE) + "). April to September 2026 still needs entering under 'Figures to enter': sales, purchases (AIS shows ₹2,31,41,615 from WBSBCL), expenses and interest.");
+      else if (!txI("add_sales") || !txI("add_purchases")) n.unshift("Only one of April–September sales and purchases is entered, so gross profit is badly off until both are in.");
+      if (v === "bs") n.push("The balance sheet balances only once every figure is in: capital introduced, drawings, loan balances and all bank accounts. The last line shows how far off it is now. On a part-year view, profit is also only part of the year.");
+      if (cyRaw.commission) n.push("₹" + num.format(cyRaw.commission) + " is recorded as 'Bribes & commission'. A payment made for a purpose that is an offence or prohibited by law can't be deducted (Explanation 1 to section 37(1) of the Income-tax Act, 1961). Ask the CA whether any of it must be added back.");
+      var um = Object.keys(tx.d.unmapped);
+      if (um.length) n.push("Expense categories not yet mapped to an ITR line, shown under Other expenses: " + um.map(function (c) { return c + " " + inr.format(tx.d.unmapped[c]); }).join(", ") + ".");
+      n.push("The audit report for FY 2025-26 flags section 40A(3): a cash payment over ₹10,000 to one party in a day isn't deductible. Pay bigger amounts by bank.");
+      n.push("Turnover is above ₹1 crore, so the accounts must be audited again (section 44AB). These statements are the starting draft for the CA.");
+    } else {
+      n.push("Grouping into ITR-3 lines: electricity under power and fuel, tea and tiffin under staff welfare, accounting charges under professional fees, licence renewal under rates and taxes, and printing, stationery, software, general charges and bank charges (₹27,235) under other expenses.");
+      n.push("Personal income of ₹1,19,520 (dividend, rent, interest, capital gains) was credited straight to the capital account and isn't in the P&L.");
+    }
+    notes.innerHTML = "<ol>" + n.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ol>";
+  }
+  function txRenderDep(c) {
+    var tbl = $("tx-table");
+    var py = [["Car", 0.15, 1410915, 0, 211637, 1199278], ["Furniture & Fixture", 0.10, 195039, 30000, 22504, 202535], ["Computer & Accessories", 0.40, 0, 68000, 27200, 40800], ["Electronic Equipments", 0.15, 0, 35750, 5363, 30387]];
+    var head = "<thead><tr><th>Block</th><th>Rate</th><th>W.D.V. at start</th><th>Additions</th><th>Depreciation</th><th>W.D.V. at end</th></tr></thead>";
+    var rows = function (list) { return list.map(function (b) { return "<tr><td>" + esc(b[0]) + '</td><td class="n">' + Math.round(b[1] * 100) + '%</td><td class="n">' + txFmt(b[2]) + '</td><td class="n">' + txFmt(b[3]) + '</td><td class="n">' + txFmt(b[4]) + '</td><td class="n">' + txFmt(b[5]) + "</td></tr>"; }).join(""); };
+    var tot = function (list) { var t = [0, 0, 0, 0]; list.forEach(function (b) { t[0] += b[2]; t[1] += b[3]; t[2] += b[4]; t[3] += b[5]; }); return '<tr class="t"><td>Total</td><td></td><td class="n">' + txFmt(t[0]) + '</td><td class="n">' + txFmt(t[1]) + '</td><td class="n">' + txFmt(t[2]) + '</td><td class="n">' + txFmt(t[3]) + "</td></tr>"; };
+    var html = head + "<tbody>";
+    if (c) {
+      var cl = c.blocks.map(function (b) { return [b.n, b.rate, b.wdv, b.add, b.dep, b.close]; });
+      html += '<tr class="h"><td colspan="6">FY 2026-27' + (c.part < 1 ? " (" + c.days + " days: " + Math.round(c.part * 100) + "% of the full year's depreciation)" : "") + "</td></tr>" + rows(cl) + tot(cl);
+    }
+    html += '<tr class="h"><td colspan="6">FY 2025-26 (audited)</td></tr>' + rows(py) + tot(py) + "</tbody>";
+    tbl.innerHTML = html;
+    $("tx-notes").innerHTML = "<ol><li>Books follow the auditor's policy: written down value, with additions depreciated for the full year.</li><li>The income tax depreciation schedule (Schedule DEP) works by tax block and allows only half the rate on additions put to use for less than 180 days in the year (from 3 October for a full year). Last year's audit report used 15% (car and electronic equipment together), 10% and 40% blocks. The CA will need the purchase dates of this year's additions.</li><li>The tracker's 'Shop equipment' expenses (computers, printers and the like) are treated as additions to Computer & Accessories, not as expenses.</li></ol>";
+  }
+  function txRenderInputs(c) {
+    var tbl = $("tx-table");
+    if (tx.fy !== "2026-27") { tbl.innerHTML = '<tbody><tr><td class="empty">FY 2025-26 is the audited accounts, so there is nothing to enter.</td></tr></tbody>'; $("tx-notes").innerHTML = ""; return; }
+    var d = tx.d || { exp: {}, oi: {} }, track = {
+      add_sales: d.sales, add_bar_sales: d.bar, add_purchases: (d.purch || 0) + (d.barPurch || 0), close_override: d.close,
+      add_carriage: d.exp.carriage, add_power: d.exp.power, add_rep_bldg: d.exp.rep_bldg, add_salary: d.exp.salary, add_welfare: d.exp.welfare,
+      add_audit: d.exp.audit, add_other: d.exp.other, add_interest: d.exp.interest, add_oi_comm: d.oi.oi_comm, add_oi_other: d.oi.oi_other,
+      add_fa_comp: d.exp.fa_comp, income_direct: d.oi.direct, cc_override: d.cap ? Math.max(0, -(d.cap.cash_credit || 0)) : null,
+      add_bank: d.cap ? d.cap.bank : null, add_cash: d.cap ? (d.cap.cash_hand || 0) + (d.cap.remaining || 0) : null
+    };
+    var last = null;
+    tbl.innerHTML = "<thead><tr><th>Figure</th><th>In the tracker</th><th>Entered</th><th>Note</th></tr></thead><tbody>" + TX_IN.map(function (x) {
+      var pre = x[2] !== last ? '<tr class="h"><td colspan="4">' + esc(x[2]) + "</td></tr>" : ""; last = x[2];
+      var cur = tx.inp[x[0]] || { a: 0, note: "" }, t = track[x[0]];
+      return pre + "<tr><td>" + esc(x[1]) + (x[3] ? "<small>" + esc(x[3]) + "</small>" : "") + '</td><td class="n">' + (t == null ? "–" : txFmt(t)) +
+        '</td><td class="n"><input type="number" step="0.01" inputmode="decimal" data-txk="' + x[0] + '" value="' + (cur.a ? cur.a : "") + '" placeholder="0"></td>' +
+        '<td><input class="note" type="text" data-txn="' + x[0] + '" value="' + esc(cur.note) + '" placeholder="Where the figure comes from"></td></tr>';
+    }).join("") + "</tbody>";
+    $("tx-notes").innerHTML = "<ol><li>'Entered' amounts are added to what the tracker already has, except closing stock and cash credit, which replace it when filled.</li><li>Each figure saves as you leave the box, and the statements update straight away.</li></ol>";
+  }
+  async function txSave(k, patch) {
+    var cur = tx.inp[k] || { a: 0, note: "" }, row = { fy: tx.fy, key: k, amount: patch.a != null ? patch.a : cur.a, note: patch.note != null ? patch.note : cur.note, updated_at: new Date().toISOString() };
+    var r = await sb.from("itax_inputs").upsert(row, { onConflict: "fy,key" });
+    if (r.error) { toast("Couldn't save: " + r.error.message); return; }
+    tx.inp[k] = { a: Number(row.amount) || 0, note: row.note || "" };
+  }
+  $("tx-table").addEventListener("change", async function (e) {
+    var a = e.target.closest("[data-txk]"), n = e.target.closest("[data-txn]");
+    if (a) { await txSave(a.dataset.txk, { a: Math.round(Number(a.value || 0) * 100) / 100 }); toast("Saved"); }
+    if (n) await txSave(n.dataset.txn, { note: n.value.trim() });
+  });
+  $("tx-fy").addEventListener("change", txLoad);
+  $("tx-seg").addEventListener("click", function (e) { var b = e.target.closest("[data-txv]"); if (!b) return; tx.view = b.dataset.txv; txRender(); });
+  $("tx-print").addEventListener("click", function () { window.print(); });
+  $("tx-csv").addEventListener("click", function () {
+    var v = tx.view === "bs" ? "bs" : "pl", cyRaw = tx.fy === "2026-27" ? txCompute() : null, cy = cyRaw ? txTot(cyRaw) : null, py = txTot(TX_PY);
+    var q = function (s) { return '"' + String(s).replace(/"/g, '""') + '"'; };
+    var lines = [["Particulars"].concat(cy ? ["FY 2026-27 to " + tx.d.asOf] : [], ["FY 2025-26 audited"]).map(q).join(",")];
+    txRows(v).forEach(function (r) { lines.push([q(r[0])].concat(r[1] == null ? [] : (cy ? [Math.round(txVal(r, cy))] : []).concat([Math.round(txVal(r, py))])).join(",")); });
+    var blob = new Blob([lines.join("\n")], { type: "text/csv" }), aEl = document.createElement("a");
+    aEl.href = URL.createObjectURL(blob); aEl.download = "Nalgola_" + (v === "bs" ? "Balance_Sheet" : "Profit_and_Loss") + "_FY" + tx.fy + ".csv"; aEl.click();
+  });
 
   // ---------- Data ----------
   async function loadMonth() {
