@@ -425,10 +425,14 @@
   .rec h4 { margin: 0 0 4px; }
   .rec .muted { color: var(--muted); }
   .rec-src { margin: 8px 0; font-size: 0.86rem; line-height: 1.9; }
+  .rec-t tr.rec-bad td { background: rgba(220, 80, 60, 0.10); }
   .rec-t { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: 0.85rem; }
   .rec-t td, .rec-t th { padding: 4px 6px; border-bottom: 1px solid rgba(255,255,255,0.06); text-align: left; }
   .rec-t .num { text-align: right; }
-  .rec-ack { display: block; margin-top: 10px; font-weight: 600; }
+  .rec-ack { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-weight: 600; font-size: 0.85rem; color: var(--text, inherit); }
+  .rec-ack input, .rec-opt input { width: auto; margin: 0; flex: none; }
+  .rec-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 6px; }
+  .rec-opt { display: inline-flex; align-items: center; gap: 8px; font-size: 0.85rem; }
   .rec-pick { margin-top: 6px; font-size: 0.85rem; }
   .rec-pick select { max-width: 280px; }
   .rec-auto { font-size: 0.78rem; margin: 6px 0; }
@@ -1441,26 +1445,15 @@
 
     <!-- ===== Daily ledger ===== -->
     <section id="pane-book" role="tabpanel" hidden>
-      <div class="upload-pair">
       <div class="card upload-card">
           <h2>Upload day's stock report</h2>
           <label class="drop" id="rep-drop">
             <input type="file" id="rep-file" accept=".xlsx,.xls,.csv">
             <b>Choose file or drop it here</b>
-            <span>.xlsx, .xls or .csv</span>
+            <span>.xlsx, .xls or .csv. StockIn is checked against your open orders.</span>
           </label>
           <div id="rep-preview" class="preview" hidden></div>
         </div>
-      <div class="card upload-card">
-          <h2>Upload eBevco invoices</h2>
-          <label class="drop" id="inv-drop">
-            <input type="file" id="inv-file" accept=".pdf" multiple>
-            <b>Choose PDFs or drop them here</b>
-            <span>The warehouse invoice PDFs for a delivery, before or after that day's stock report</span>
-          </label>
-          <div id="inv-box" class="preview"></div>
-        </div>
-      </div>
       <div class="card sub-card">
         <div class="list-head">
           <h2 id="book-title">Daily ledger</h2>
@@ -2113,7 +2106,6 @@
     state.book = q[6].data || [];
     state.dues = q[7].data || [];
     state.allReports = q[8].data || [];
-    if (!state.invShown) { state.invShown = true; setTimeout(function () { invShow(); }, 0); }
     state.allExp = q[9].data || [];
     state.allBook = q[10].data || [];
     state.allIncome = q[15].data || [];
@@ -4449,9 +4441,7 @@
       fetchAll(function () { return sb.from("stock_report_lines").select("report_date,item_name,mrp,stock_out,closing_stock,cost_price,size_ml,category").gte("report_date", from).lte("report_date", latest).order("report_date").order("item_name"); }),
       sb.from("case_sizes").select("*"),
       sb.from("indent_stopped").select("item_name"),
-      sb.from("indent_invoice").select("*"),
-      // eBevco invoices not yet in a stock report: their goods count as received
-      sb.from("bevco_invoices").select("invoice_no,lines").is("report_date", null)
+      sb.from("indent_invoice").select("*")
     ]);
     if (q[0].error) { toast("Couldn't load the stock for the indent: " + q[0].error.message); return; }
     state.ind.inv = {}; (q[3].data || []).forEach(function (x) { state.ind.inv[x.item_name] = x; });
@@ -4474,12 +4464,6 @@
       // Price shown: the newest line, and on the latest day the highest MRP (a new MRP replaces the old one)
       if (l.report_date > x.lastDate || (l.report_date === x.lastDate && Number(l.mrp) > Number(x.last.mrp))) { x.last = l; x.lastDate = l.report_date; }
     });
-    var arr = { bottles: 0, invs: (q[4] && q[4].data || []).length, missing: [] };
-    (q[4] && q[4].data || []).forEach(function (iv) { (iv.lines || []).forEach(function (ln) {
-      var k = ln.item && cleanName(ln.item);
-      if (k && by[k]) { by[k].stock += Number(ln.bottles); arr.bottles += Number(ln.bottles); } else arr.missing.push(ln.brand + " " + ln.ml);
-    }); });
-    state.ind.arriving = arr;
     state.ind.rows = Object.keys(by).map(function (k) {
       var x = by[k], l = x.last, mrp = Number(l.mrp);
       // A price change in Items & costs wins over the stock report: the most recently updated price-list row for the
@@ -4591,8 +4575,6 @@
     $("ind-basis").textContent = "Avg / day from each item's last " + IND_AVG_DAYS + " days in stock; days it was out of stock are left out (reports back to " + fmtDate(state.ind.first > START_DATE ? state.ind.first : START_DATE) + ") · stock as of " + fmtDate(state.ind.latest);
     var nStop = all.filter(function (r) { return r.stopped; }).length;
     if (nStop) $("ind-basis").textContent += " · " + nStop + " item" + (nStop === 1 ? "" : "s") + " not ordered any more (shown under All items)";
-    var ar = state.ind.arriving;
-    if (ar && ar.invs) $("ind-basis").textContent += " · plus " + num.format(ar.bottles) + " bottles on " + ar.invs + " eBevco invoice" + (ar.invs === 1 ? "" : "s") + " not yet in a stock report" + (ar.missing.length ? " (" + ar.missing.length + " invoice line" + (ar.missing.length === 1 ? "" : "s") + " not matched to an item yet, so not counted)" : "");
     var order = all.filter(function (r) { return r.units > 0; });
     var tot = order.reduce(function (a, r) { a.b += r.bottles; a.v += r.value || 0; if (!r.cz.perBottle) a.c += r.units; else a.ob += r.units; if (r.value == null) a.nc++; return a; }, { b: 0, v: 0, c: 0, ob: 0, nc: 0 });
     $("ind-sum").innerHTML =
@@ -4748,10 +4730,14 @@
     var rows = invRows(); if (!rows.length) { toast("The Final invoice is empty."); return; }
     var pick = (typeof bv !== "undefined" && bv.pickup) || null, btn = this;
     btn.disabled = true;
+    // Already sent to eBevco from here (same items): that record is the order, so don't add a second one
+    var mine = ordSig({ items: rows.map(invSnap) }), ex = await sb.from("bevco_indents").select("id,items,indent_no").in("status", OPEN_INDENT);
+    var twin = (ex.data || []).find(function (o) { return ordSig(o) === mine; });
+    if (twin) { btn.disabled = false; toast("Already recorded" + (twin.indent_no ? " as " + twin.indent_no.split("/").pop() : "") + ". It waits for the stock report with StockIn."); return; }
     var r = await sb.from("bevco_indents").insert({ pickup: pick, draft_amount: rows.reduce(function (a, x) { return a + (x.value || 0); }, 0) || null, items: rows.map(invSnap), status: "ordered", source: "manual" });
     btn.disabled = false;
     if (r.error) { toast("Couldn't save the order: " + r.error.message); return; }
-    toast("Saved as ordered" + (pick ? " (pick-up " + fmtDate(pick) + ")" : "") + ". The stock upload will check purchases against it.");
+    toast("Saved as ordered" + (pick ? " (pick-up " + fmtDate(pick) + ")" : "") + ". The day's stock report will be checked against it.");
   });
   $("inv-clear").addEventListener("click", async function () {
     var names = Object.keys(state.ind.inv || {}); if (!names.length) { toast("The invoice is already empty."); return; }
@@ -5715,300 +5701,98 @@
     catch (e) { state.pending = null; pv.innerHTML = '<div class="msg err">' + esc(e.message || e) + "</div>"; }
   });
 
-  // Invoice PDFs: read in the browser and saved straight away as "not yet in a stock report". Until a day's report takes
-  // them in, their bottles count as received stock in the Indent. An invoice whose goods are already in a saved report
-  // (StockIn covers it) is put with that report and checked against it.
-  wireDropMany("inv-drop", "inv-file", async function (files) {
-    var box = $("inv-box"), pdfs = files.filter(function (f) { return /\.pdf$/i.test(f.name); }), errs = [], notes = [];
-    if (!pdfs.length) { box.innerHTML = '<div class="msg err">Only eBevco invoice PDFs go here. The stock report Excel goes in the tile above.</div>'; return; }
-    box.innerHTML = '<div class="msg">Reading ' + pdfs.length + " invoice PDF" + (pdfs.length > 1 ? "s" : "") + "…</div>";
-    var invs = [];
-    for (var i = 0; i < pdfs.length; i++) {
-      try { var iv = parseBevcoInvoice(await pdfText(pdfs[i])); if (!invs.some(function (x) { return x.invoice_no === iv.invoice_no; })) invs.push(iv); }
-      catch (e) { errs.push(pdfs[i].name + ": " + (e.message || e)); }
-    }
-    if (invs.length) {
-      var ex = await sb.from("bevco_invoices").select("invoice_no,report_date").in("invoice_no", invs.map(function (x) { return x.invoice_no; }));
-      var have = {}; (ex.data || []).forEach(function (x) { have[x.invoice_no] = x; });
-      var fresh = invs.filter(function (x) { if (have[x.invoice_no]) { notes.push("No. " + x.invoice_no.split("/").pop() + " was uploaded before" + (have[x.invoice_no].report_date ? " and is in the " + fmtDate(have[x.invoice_no].report_date) + " report" : "") + "."); return false; } return true; });
-      if (fresh.length) {
-        var ctx = await invContext();
-        fresh.forEach(function (iv) { iv.lines.forEach(function (ln) { var m = invItemFor({ lines: ctx.lines }, ln, ctx.rev); ln.item = m.item; }); });
-        var r = await sb.from("bevco_invoices").insert(fresh.map(function (iv) { return invRow(iv, null); }));
-        if (r.error) errs.push("Couldn't save the invoices: " + r.error.message);
-        else for (var j = 0; j < fresh.length; j++) { var at = await invPlace(fresh[j], ctx); if (at) notes.push(at); }
-      }
-    }
-    await invShow(errs, notes);
-    if (state.pending) await renderPending();
-    if (state.ind && state.ind.latest) loadIndent();
-  });
-  function wireDropMany(dropId, inputId, onFiles) {
-    var drop = $(dropId), input = $(inputId);
-    input.addEventListener("change", function () { var f = Array.prototype.slice.call(input.files || []); input.value = ""; if (f.length) onFiles(f); });
-    ["dragenter", "dragover"].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add("over"); }); });
-    ["dragleave", "drop"].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.remove("over"); }); });
-    drop.addEventListener("drop", function (e) { var f = Array.prototype.slice.call(e.dataTransfer.files || []); if (f.length) onFiles(f); });
-  }
-  // invoice as a bevco_invoices row (item = the stock-report item each line was matched to, when known)
-  function invRow(iv, reportDate) {
-    return { invoice_no: iv.invoice_no, invoice_date: iv.invoice_date, generated_on: iv.generated_on || null, order_no: iv.order_no, order_date: iv.order_date, depot: iv.depot,
-      report_date: reportDate, bottles: iv.bottles, amount: iv.amount,
-      lines: iv.lines.map(function (ln) { return { brand: ln.brand, ml: ln.ml, mrp: ln.mrp, cases: ln.cases, loose: ln.loose, bottles: ln.bottles, amount: ln.amount, item: ln.item || null }; }) };
-  }
-  // saved row back into the shape the check uses; a line's saved item is kept as its match
-  function invFromRow(r) {
-    return { invoice_no: r.invoice_no, invoice_date: r.invoice_date, generated_on: r.generated_on, order_no: r.order_no, order_date: r.order_date, depot: r.depot || "",
-      bottles: Number(r.bottles), amount: r.amount != null ? Number(r.amount) : null, report_date: r.report_date, saved: true,
-      lines: (r.lines || []).map(function (ln) { return { brand: ln.brand, ml: Number(ln.ml), mrp: Number(ln.mrp), cases: Number(ln.cases), loose: Number(ln.loose), bottles: Number(ln.bottles), amount: Number(ln.amount), fixed: ln.item || null }; }) };
-  }
-  // names to match invoice lines against: the latest saved report's items, plus the saved eBevco matches
-  async function invContext() {
-    var latest = (state.allReports || []).reduce(function (m, r) { return r.report_date > m ? r.report_date : m; }, "");
-    if (!latest) { var lr = await sb.from("stock_reports").select("report_date").order("report_date", { ascending: false }).limit(5); latest = (lr.data || []).reduce(function (m, r) { return r.report_date > m ? r.report_date : m; }, ""); }
-    var q = await Promise.all([
-      latest ? fetchAll(function () { return sb.from("stock_report_lines").select("item_name,mrp,size_ml,stock_in").eq("report_date", latest); }) : Promise.resolve({ data: [] }),
-      sb.from("bevco_map").select("*")
-    ]);
-    var rev = {}; (q[1].data || []).forEach(function (x) { rev[x.brand + "|" + Number(x.ml) + "|" + Number(x.mrp)] = x.item_name; });
-    return { latest: latest, lines: (q[0].data || []).map(function (l) { return { item_name: l.item_name, mrp: Number(l.mrp), size_ml: l.size_ml, stock_in: 0 }; }), rev: rev };
-  }
-  // An invoice dated on or before the latest saved report may already be in one: put it with the first report, from its
-  // invoice date on, whose StockIn holds all its items (after the invoices already with that report)
-  async function invPlace(iv, ctx) {
-    if (!ctx.latest || iv.invoice_date > ctx.latest || iv.lines.some(function (ln) { return !ln.item; })) return null;
-    var q = await Promise.all([
-      fetchAll(function () { return sb.from("stock_report_lines").select("report_date,item_name,stock_in").gte("report_date", iv.invoice_date).lte("report_date", ctx.latest).gt("stock_in", 0); }),
-      sb.from("bevco_invoices").select("report_date,lines").gte("report_date", iv.invoice_date).lte("report_date", ctx.latest)
-    ]);
-    var room = {};
-    (q[0].data || []).forEach(function (l) { var d = room[l.report_date] || (room[l.report_date] = {}), k = cleanName(l.item_name); d[k] = (d[k] || 0) + Number(l.stock_in); });
-    (q[1].data || []).forEach(function (r) { var d = room[r.report_date]; if (d) (r.lines || []).forEach(function (ln) { if (ln.item) { var k = cleanName(ln.item); d[k] = (d[k] || 0) - Number(ln.bottles); } }); });
-    var need = {}; iv.lines.forEach(function (ln) { var k = cleanName(ln.item); need[k] = (need[k] || 0) + ln.bottles; });
-    var day = Object.keys(room).sort().find(function (d) { return Object.keys(need).every(function (k) { return (room[d][k] || 0) >= need[k]; }); });
-    if (!day) return null;
-    await sb.from("bevco_invoices").update({ report_date: day }).eq("invoice_no", iv.invoice_no);
-    return "No. " + iv.invoice_no.split("/").pop() + " is already in the " + fmtDate(day) + " report (its StockIn holds these items), so it's been put with that day.";
-  }
-  // The tile: invoices waiting for a stock report (their bottles count in the Indent), and the check for any put with a saved report
-  async function invShow(errs, notes) {
-    var box = $("inv-box"), q = await sb.from("bevco_invoices").select("*").or("report_date.is.null,uploaded_at.gte." + new Date(Date.now() - 2 * 864e5).toISOString()).order("invoice_date");
-    var rows = (q.data || []).map(invFromRow), wait = rows.filter(function (x) { return !x.report_date; }), placed = rows.filter(function (x) { return x.report_date; });
-    var line = function (iv) { return esc("No. " + iv.invoice_no.split("/").pop() + " · " + fmtDate(iv.invoice_date) + " · " + iv.lines.length + " items, " + num.format(iv.bottles) + " btl" + (iv.amount ? " · " + inr.format(iv.amount) : "")); };
-    var h = (errs && errs.length ? '<div class="msg err">' + errs.map(esc).join("<br>") + "</div>" : "") + (notes && notes.length ? '<div class="msg">' + notes.map(esc).join("<br>") + "</div>" : "");
-    h += wait.length ? '<div class="rec"><h4>Waiting for a stock report</h4><div class="muted">Counted as received in the Indent until the day\'s stock report takes them in.</div><div class="rec-src">' +
-      wait.map(function (iv) { return line(iv) + ' <button type="button" class="link-btn" data-invdel="' + esc(iv.invoice_no) + '">remove</button>'; }).join("<br>") + "</div></div>" : (h ? "" : '<div class="muted">No invoices waiting.</div>');
-    // invoices put with an already saved report: check that report's StockIn against them
-    var days = {}; placed.forEach(function (iv) { (days[iv.report_date] = days[iv.report_date] || []).push(iv); });
-    for (var d in days) {
-      var all = await sb.from("bevco_invoices").select("*").eq("report_date", d), ls = await fetchAll(function () { return sb.from("stock_report_lines").select("item_name,mrp,size_ml,stock_in").eq("report_date", d); });
-      var pp = { date: d, lines: (ls.data || []).map(function (l) { return { item_name: l.item_name, mrp: Number(l.mrp), size_ml: l.size_ml, stock_in: Number(l.stock_in) }; }), invs: (all.data || []).map(invFromRow), recSel: {}, readOnly: true };
-      var ch = await purchaseCheck(pp);
-      // only worth showing when the saved report and its invoices disagree
-      if (!/Purchases match exactly/.test(ch)) h += '<div class="rec-saved"><b>' + fmtLong(d) + " report</b> (already saved)" + ch + "</div>";
-    }
-    box.innerHTML = h;
-    box.querySelectorAll("[data-invdel]").forEach(function (b) { b.onclick = async function () {
-      var r = await sb.from("bevco_invoices").delete().eq("invoice_no", b.dataset.invdel).is("report_date", null);
-      if (r.error) { toast("Couldn't remove: " + r.error.message); return; }
-      await invShow(); if (state.pending) renderPending(); if (state.ind && state.ind.latest) loadIndent(); }; });
-  }
-
-  // ---------- eBevco invoice PDFs ----------
-  var pdfLib = null;
-  function loadPdfLib() {
-    if (pdfLib) return pdfLib;
-    pdfLib = new Promise(function (ok, bad) {
-      var sc = document.createElement("script");
-      sc.src = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
-      sc.onload = function () { window.pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"; ok(window.pdfjsLib); };
-      sc.onerror = function () { pdfLib = null; bad(new Error("Couldn't load the PDF reader. Check the internet connection and try again.")); };
-      document.head.appendChild(sc);
-    });
-    return pdfLib;
-  }
-  async function pdfText(file) {
-    var lib = await loadPdfLib(), doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise, txt = "";
-    for (var i = 1; i <= doc.numPages; i++) { var tc = await (await doc.getPage(i)).getTextContent(); txt += tc.items.map(function (x) { return x.str; }).join(" ") + " "; }
-    return txt;
-  }
-  // One eBevco (WBSBCL depot) invoice. The file repeats it as Office, Buyer's and Depot Manager's copies; the first is read.
-  function parseBevcoInvoice(txt) {
-    var t = txt.replace(/\s+/g, " "), first = t.indexOf("Invoice No"), next = t.indexOf("Invoice No", first + 10);
-    if (first < 0) throw new Error("This doesn't look like an eBevco invoice (no invoice number in it).");
-    var c = next > 0 ? t.slice(first, next) : t.slice(first);
-    var no = c.match(/Invoice No\s+(\S+)\s+Dated\s+(\d{2})\/(\d{2})\/(\d{4})/);
-    if (!no) throw new Error("Couldn't read the invoice number and date.");
-    var ord = c.match(/Order No\s*:\s*(\S+)\s+Dated\s*:\s*(\d{2})\/(\d{2})\/(\d{4})/i), dep = (t.match(/Warehouse\s+(.+?)\s*,/) || [])[1] || "";
-    var a = c.search(/Amount \(Rs\.\)/), b = c.search(/Less Rebate/i), body = c.slice(a + 12, b > a ? b : undefined);
-    var re = /\s*(\S.*?)\s*,\s*(\d+)\s*Ml\.\s+([\d.]+)\s+([\d.]+)\s+(\d+)-(\d+)\s+(\d+)\s+([\d.]+)/g, m, lines = [];
-    while ((m = re.exec(body))) lines.push({ brand: m[1].trim(), ml: +m[2], mrp: +m[3], cases: +m[5], loose: +m[6], bottles: +m[7], amount: +m[8] });
-    if (!lines.length) throw new Error("Couldn't find any item lines in invoice " + no[1] + ".");
-    var tot = c.match(/Total:-\s+(\d+)\s+([\d.]+)/), sum = lines.reduce(function (x, l) { return x + l.bottles; }, 0);
-    if (tot && +tot[1] !== sum) throw new Error("Invoice " + no[1] + ": read " + sum + " bottles but the invoice total says " + tot[1] + ". Send me this PDF so I can fix the reader.");
-    var gen = t.match(/Generated On\s*:\s*(\d{2})\/(\d{2})\/(\d{4})/);
-    return { invoice_no: no[1], invoice_date: no[4] + "-" + no[3] + "-" + no[2], order_no: ord ? ord[1] : null, order_date: ord ? ord[4] + "-" + ord[3] + "-" + ord[2] : null,
-      generated_on: gen ? gen[3] + "-" + gen[2] + "-" + gen[1] : null, depot: dep, lines: lines, bottles: sum, amount: tot ? +tot[2] : null };
-  }
-
   function costLookup() {
     var m = {}; state.items.forEach(function (i) { if (i.cost_price != null) m[i.item_name + "|" + Number(i.mrp)] = Number(i.cost_price); });
     return m;
   }
 
-  // ---------- Purchase check: StockIn in the uploaded file vs the eBevco invoices (what was dispatched) ----------
-  // With invoice PDFs: StockIn must equal the invoices; the order is compared with the invoices only to show short supply.
-  // Without them: StockIn is compared with the order (an indent sent to eBevco or marked as ordered, or the current Final invoice).
+  // ---------- Purchase check: StockIn in the uploaded file vs what was ordered ----------
+  // Every Final invoice sent to eBevco or marked as ordered is saved as an open order (bevco_indents). When a day's stock
+  // report comes in, its StockIn is compared item by item with the orders that arrived. Any shortfall, extra or item not
+  // on an order is listed; the owner either accepts the differences or uploads a corrected Excel for the same day.
   var OPEN_INDENT = ["pay_later", "ordered", "paid"];
   var lineSize = function (l) { var n = Number(l.size_ml); if (n > 0) return n; var m = String(l.item_name).match(/(\d+)\s*$/); return m ? Number(m[1]) : 0; };
-  // The stock-report item an invoice line is: chosen by hand, saved match (bevco_map), or the only item of that size and MRP
-  function invItemFor(p, ln, rev) {
-    if (ln.pick) return { item: ln.pick, how: "picked" };
-    if (ln.fixed) return { item: ln.fixed, how: "saved" };
-    var hit = rev[ln.brand + "|" + ln.ml + "|" + ln.mrp];
-    if (hit) return { item: hit, how: "saved" };
-    var seen = {}, c = p.lines.filter(function (l) { if (lineSize(l) !== ln.ml || Math.abs(l.mrp - ln.mrp) > 0.01 || seen[l.item_name]) return false; seen[l.item_name] = 1; return true; })
-      .map(function (l) { return { name: l.item_name, sc: bvScore(l.item_name, ln.brand), got: l.stock_in > 0 ? 1 : 0 }; })
-      .sort(function (x, y) { return y.sc - x.sc || y.got - x.got; });
-    if (c.length === 1 && c[0].sc > -2) return { item: c[0].name, how: "auto", cands: c };
-    if (c.length > 1 && c[0].sc >= 3 && c[0].sc - c[1].sc >= 2) return { item: c[0].name, how: "auto", cands: c };
-    return { item: null, cands: c };
-  }
+  // Two records with the same items (sent to eBevco, then also marked as ordered) are one order
+  var ordSig = function (o) { return (o.items || []).map(function (it) { return cleanName(it.name) + ":" + (it.bottles == null ? "" : Number(it.bottles)); }).sort().join("|"); };
+  var ordBottles = function (it) { if (it.bottles != null) return Number(it.bottles); var u = Number(it.units) || 0; return it.per ? u : (Number(it.n) > 0 ? u * Number(it.n) : null); };
+  var ordLabel = function (o) { return o.indent_no ? o.indent_no.split("/").pop() + (/CSDR/.test(o.indent_no) ? " (Country Spirits)" : " (FL)") : "Marked as ordered " + fmtDate(String(o.created_at).slice(0, 10)); };
   async function purchaseCheck(p) {
-    // The day's invoices: those waiting for a stock report dated on or before this day, and any already with this day.
-    // A hand-picked match survives a redraw; "leave out" keeps an invoice waiting for a later report.
-    if (!p.readOnly) {
-      var iq = await sb.from("bevco_invoices").select("*").or("report_date.is.null,report_date.eq." + p.date).lte("invoice_date", p.date).order("invoice_date");
-      var prev = {}; (p.invs || []).forEach(function (x) { prev[x.invoice_no] = x; });
-      p.invSkip = p.invSkip || {};
-      p.invAll = (iq.data || []).map(invFromRow);
-      p.invs = p.invAll.filter(function (x) { return !p.invSkip[x.invoice_no]; }).map(function (x) {
-        var o = prev[x.invoice_no]; if (o) x.lines.forEach(function (ln, j) { if (o.lines[j] && o.lines[j].pick) ln.pick = o.lines[j].pick; }); return x; });
-    }
-    var got = {}, invs = p.invs || [];
+    var got = {};
     p.lines.forEach(function (l) { if (l.stock_in > 0) { var k = cleanName(l.item_name); got[k] = got[k] || { name: l.item_name, b: 0 }; got[k].b += l.stock_in; } });
+    // Open orders, plus any already closed against this same date (so a corrected Excel is checked again)
     var q = await Promise.all([
-      sb.from("bevco_indents").select("*").in("status", OPEN_INDENT).order("created_at", { ascending: false }),
-      sb.from("indent_invoice").select("item_name,units,per_bottle,case_n,mrp"),
-      invs.length ? sb.from("bevco_map").select("*") : Promise.resolve({ data: [] }),
-      invs.length ? sb.from("bevco_invoices").select("invoice_no,report_date").in("invoice_no", invs.map(function (x) { return x.invoice_no; })) : Promise.resolve({ data: [] })
+      sb.from("bevco_indents").select("*").in("status", OPEN_INDENT).order("created_at"),
+      sb.from("bevco_indents").select("*").eq("status", "received").eq("received_date", p.date).order("created_at")
     ]);
-    var open = q[0].data || [], inv = q[1].data || [], rev = {}, used = {};
-    // No StockIn and no invoices for the day: nothing was bought, so there is nothing to check
-    if (!Object.keys(got).length && !invs.length) {
-      p.rec = { open: open, inv: inv.length, rows: [], bad: [], unmatched: [], src: [], anySrc: false, useInv: false, invUsed: [], shorts: [], totalIn: 0, money: { order: 0, invoiced: 0 } };
-      p.recAck = false; p.recSel = {};
-      return '<div class="rec"><h4>Purchase check</h4><div class="msg ok">No purchases in this file.</div></div>';
-    }
-    (q[2].data || []).forEach(function (x) { rev[x.brand + "|" + Number(x.ml) + "|" + Number(x.mrp)] = x.item_name; });
-    (q[3].data || []).forEach(function (x) { if (x.report_date && x.report_date !== p.date) used[x.invoice_no] = x.report_date; });
+    var seen = {}, open = [];
+    (q[1].data || []).concat(q[0].data || []).forEach(function (o) {
+      var sig = ordSig(o); if (seen[sig]) { o.dupOf = seen[sig]; } else seen[sig] = o.id;
+      if (o.created_at && String(o.created_at).slice(0, 10) > p.date) return;  // ordered after this day
+      open.push(o);
+    });
+    var cands = open.filter(function (o) { return !o.dupOf; });
+    // Which orders arrived, unless ticked by hand: orders already received on this date, then the others whose pick-up is
+    // due, latest pick-up first, while the StockIn still left covers at least half of the order's bottles
     if (!p.recSel) {
       p.recSel = {};
-      var due = open.filter(function (o) { return !o.pickup || o.pickup <= p.date; });
-      // only pick an order when the file actually has purchases
-      if (invs.length && due.length) p.recSel["i" + due[0].id] = true;
+      var left = {}; Object.keys(got).forEach(function (k) { left[k] = got[k].b; });
+      var take = function (o) {
+        var need = 0, have = 0;
+        (o.items || []).forEach(function (it) { var k = cleanName(it.name), b = ordBottles(it) || 0; need += b; have += Math.min(b, left[k] || 0); });
+        if (o.status !== "received" && (!need || have < need / 2)) return;
+        (o.items || []).forEach(function (it) { var k = cleanName(it.name); if (left[k]) left[k] = Math.max(0, left[k] - (ordBottles(it) || 0)); });
+        p.recSel["i" + o.id] = true;
+      };
+      cands.filter(function (o) { return o.status === "received"; }).forEach(take);
+      cands.filter(function (o) { return o.status !== "received" && (!o.pickup || o.pickup <= p.date); })
+        .sort(function (a, b) { return String(b.pickup || "").localeCompare(String(a.pickup || "")) || String(b.created_at).localeCompare(String(a.created_at)); }).forEach(take);
     }
-    // what was ordered (ticked orders and/or the Final invoice)
-    var ord = {}, unknown = [], ordNames = [];
-    var addOrd = function (name, bottles, units, per) {
-      var k = cleanName(name); ord[k] = ord[k] || { name: name, b: 0, u: 0, n: null };
-      if (bottles == null) unknown.push(name); else { ord[k].b += bottles; if (units > 0 && !per) ord[k].n = bottles / units; }
-      ord[k].u += units;
-    };
-    open.forEach(function (o) {
-      if (!p.recSel["i" + o.id]) return;
-      ordNames.push(o.indent_no || "order of " + fmtDate(String(o.created_at).slice(0, 10)));
-      (o.items || []).forEach(function (it) { addOrd(it.name, it.bottles != null ? Number(it.bottles) : null, Number(it.units) || 0, !!it.per); });
-    });
-    if (p.recSel.inv) { ordNames.push("the current Final invoice"); inv.forEach(function (x) { var u = Number(x.units) || 0; addOrd(x.item_name, x.per_bottle ? u : u * (Number(x.case_n) || 1), u, !!x.per_bottle); }); }
-    // what the invoices say was dispatched
-    var disp = {}, unmatched = [], invUsed = [];
-    invs.forEach(function (iv, i) {
-      if (used[iv.invoice_no]) return;
-      invUsed.push(iv);
-      iv.lines.forEach(function (ln, j) {
-        var m = invItemFor(p, ln, rev); ln.item = m.item; ln.how = m.how; ln.cands = m.cands;
-        if (!m.item) { unmatched.push({ i: i, j: j, ln: ln }); return; }
-        var k = cleanName(m.item); disp[k] = disp[k] || { name: m.item, b: 0, n: null }; disp[k].b += ln.bottles;
-        if (ln.cases > 0 && !ln.loose) disp[k].n = ln.bottles / ln.cases;
-      });
-    });
-    // StockIn is checked against the invoices only; the order is just for short supply, the refund and marking it received
-    var useInv = invUsed.length > 0, want = disp, srcNames = useInv ? invUsed.map(function (x) { return "invoice " + x.invoice_no.split("/").pop(); }) : [];
-    var rows = [], keys = {};
-    Object.keys(want).concat(Object.keys(got)).forEach(function (k) { keys[k] = 1; });
-    Object.keys(keys).forEach(function (k) {
-      var w = want[k] ? want[k].b : 0, g = got[k] ? got[k].b : 0, n = want[k] && want[k].n > 1 ? want[k].n : (ord[k] && ord[k].n > 1 ? ord[k].n : null);
-      rows.push({ k: k, name: (got[k] || want[k]).name, want: w, got: g, diff: g - w, n: n, dc: n ? (g - w) / n : null, ordered: !!want[k], inFile: !!got[k] });
-    });
-    var anySrc = srcNames.length > 0, bad = anySrc ? rows.filter(function (r) { return Math.abs(r.diff) > 0.001; }) : [];
-    bad.sort(function (a, b) { return a.name.localeCompare(b.name); });
-    // Two items off in opposite directions by the same bottles, or the same cases when case sizes differ: most likely swapped
-    var swaps = [];
-    bad.forEach(function (a, i) { bad.slice(i + 1).forEach(function (b) {
-      if (!a.ordered || !b.ordered || a.diff * b.diff >= 0) return;
-      if (Math.abs(a.diff + b.diff) < 0.001 || (a.dc != null && b.dc != null && Math.abs(a.dc + b.dc) < 0.001)) swaps.push(a.name + " and " + b.name);
+    var ord = {}, unknown = [], sel = cands.filter(function (o) { return p.recSel["i" + o.id]; });
+    sel.forEach(function (o) { (o.items || []).forEach(function (it) {
+      var k = cleanName(it.name), b = ordBottles(it); ord[k] = ord[k] || { name: it.name, b: 0, n: null };
+      if (b == null) unknown.push(it.name); else ord[k].b += b;
+      if (!it.per && Number(it.n) > 1) ord[k].n = Number(it.n);
     }); });
-    // Short supply: ordered but not invoiced (refunded to the wallet) - shown, not counted as a mistake
-    var shorts = [];
-    if (useInv && ordNames.length) Object.keys(ord).concat(Object.keys(disp)).forEach(function (k, i, all) {
-      if (all.indexOf(k) !== i) return;
-      var o = ord[k] ? ord[k].b : 0, d = disp[k] ? disp[k].b : 0;
-      if (Math.abs(o - d) > 0.001) shorts.push({ name: (ord[k] || disp[k]).name, o: o, d: d });
+    var rows = [], keys = {};
+    Object.keys(ord).concat(Object.keys(got)).forEach(function (k) { keys[k] = 1; });
+    Object.keys(keys).forEach(function (k) {
+      var w = ord[k] ? ord[k].b : 0, g = got[k] ? got[k].b : 0, n = ord[k] && ord[k].n;
+      rows.push({ k: k, name: (got[k] || ord[k]).name, want: w, got: g, diff: g - w, n: n, ordered: !!ord[k], inFile: !!got[k] });
     });
-    p.rec = { open: open, inv: inv.length, rows: rows, bad: bad, unmatched: unmatched, src: srcNames, anySrc: anySrc, useInv: useInv, invUsed: invUsed, shorts: shorts,
-      totalIn: Object.keys(got).reduce(function (a, k) { return a + got[k].b; }, 0) };
-    p.rec.needPdf = !useInv && p.rec.totalIn > 0 && !p.readOnly;
-    if (!bad.length && !unmatched.length && !p.rec.needPdf) p.recAck = false;
+    var bad = rows.filter(function (r) { return Math.abs(r.diff) > 0.001; }).sort(function (a, b) { return a.name.localeCompare(b.name); });
+    var totalIn = Object.keys(got).reduce(function (a, k) { return a + got[k].b; }, 0);
+    p.rec = { open: cands, sel: sel, rows: rows, bad: bad, unmatched: [], totalIn: totalIn };
+    if (!bad.length) p.recAck = false;
 
     // ---- what the panel shows ----
-    var invBlock = invs.length ? '<div class="rec-src"><b>Invoices</b><br>' + invs.map(function (iv) {
-        return esc("No. " + iv.invoice_no + " · " + fmtDate(iv.invoice_date) + " · " + iv.depot + " · " + iv.lines.length + " items, " + iv.bottles + " btl" + (iv.amount ? " · " + inr.format(iv.amount) : "")) +
-          (used[iv.invoice_no] ? ' <span class="neg">already counted in the ' + esc(fmtDate(used[iv.invoice_no])) + " report, so left out</span>" : "") +
-          (iv.invoice_date !== p.date && !used[iv.invoice_no] ? ' <span class="muted">(dated ' + esc(fmtDate(iv.invoice_date)) + ", report " + esc(fmtDate(p.date)) + ")</span>" : "") +
-          (p.readOnly ? "" : ' <button type="button" class="link-btn" data-invdrop="' + esc(iv.invoice_no) + '">leave out of this report</button>');
-      }).join("<br>") + (p.invAll || []).filter(function (x) { return p.invSkip[x.invoice_no]; }).map(function (x) {
-        return '<br><span class="muted">' + esc("No. " + x.invoice_no + " left out (stays waiting)") + '</span> <button type="button" class="link-btn" data-invuse="' + esc(x.invoice_no) + '">use it</button>'; }).join("") + "</div>" : "";
-    var auto = []; invUsed.forEach(function (iv) { iv.lines.forEach(function (ln) { if (ln.how === "auto") auto.push(ln); }); });
-    var pickHtml = unmatched.length ? '<div class="msg warn"><b>Match ' + unmatched.length + " invoice item" + (unmatched.length > 1 ? "s" : "") + " to your stock report names</b> (once; it's remembered):" +
-      unmatched.map(function (u) {
-        var c = (u.ln.cands || []).slice(); var others = p.lines.filter(function (l) { return lineSize(l) === u.ln.ml && !c.some(function (x) { return x.name === l.item_name; }); }).map(function (l) { return { name: l.item_name }; });
-        var seen = {}; var opts = c.concat(others).filter(function (o) { if (seen[o.name]) return false; seen[o.name] = 1; return true; });
-        return '<div class="rec-pick">' + esc(u.ln.brand + " · " + u.ln.ml + " ml · ₹" + u.ln.mrp + " · " + u.ln.bottles + " btl") + ' → <select data-invpick="' + u.i + ":" + u.j + '"><option value="">pick the item…</option>' +
-          opts.map(function (o) { return '<option value="' + esc(o.name) + '">' + esc(o.name) + "</option>"; }).join("") + "</select></div>";
+    var waiting = cands.filter(function (o) { return !p.recSel["i" + o.id]; });
+    var pick = cands.length ? '<div class="rec-src"><b>Orders in this delivery</b> <span class="muted">(ticked automatically when StockIn covers them; untick one that hasn\'t come, tick one that has)</span>' +
+      cands.map(function (o) {
+        var b = (o.items || []).reduce(function (a, it) { return a + (ordBottles(it) || 0); }, 0);
+        return '<div class="rec-row"><label class="rec-opt"><input type="checkbox" data-recsel="i' + o.id + '"' + (p.recSel["i" + o.id] ? " checked" : "") + "> " +
+          esc(ordLabel(o) + " · " + (o.pickup ? "pick-up " + fmtDate(o.pickup) : "no pick-up date") + " · " + (o.items || []).length + " items, " + num.format(b) + " btl") +
+          (o.status === "received" ? ' <span class="muted">(already received on this date)</span>' : "") +
+          '</label><button type="button" class="link-btn" data-recgone="' + o.id + '">not coming (cancel)</button></div>';
       }).join("") + "</div>" : "";
-    var ordPick = !useInv ? "" : '<div class="rec-src"><b>Order these invoices came from</b> <span class="muted">(for short supply, the refund, and to mark it received)</span><br>' + (open.length ? open.map(function (o) {
-        return '<label class="rec-opt"><input type="checkbox" data-recsel="i' + o.id + '"' + (p.recSel["i" + o.id] ? " checked" : "") + "> " +
-          esc((o.indent_no || "Order") + " · pick-up " + (o.pickup ? fmtDate(o.pickup) : "not set") + " · " + (o.items || []).length + " items" + (o.draft_amount ? " · " + inr.format(Number(o.draft_amount)) : "")) +
-          '</label> <button type="button" class="link-btn" data-recgone="' + o.id + '">not coming (cancelled)</button>';
-      }).join("<br>") : '<span class="muted">No open eBevco orders recorded.</span>') +
-      (inv.length ? '<br><label class="rec-opt"><input type="checkbox" data-recsel="inv"' + (p.recSel.inv ? " checked" : "") + "> The current Final invoice (" + inv.length + " items)</label>" : "") + "</div>";
     var body;
-    var askPdf = p.rec.needPdf ? '<div class="msg warn"><b>This report has purchases (' + num.format(p.rec.totalIn) + " bottles in StockIn).</b> Upload the eBevco invoice PDFs for this delivery in the \"Upload eBevco invoices\" tile; the check runs by itself once they're in. Saving waits for them.</div>" : "";
-    if (!anySrc) body = "";
-    else if (!bad.length) body = '<div class="msg ok"><b>Purchases match exactly.</b> StockIn equals ' + esc(srcNames.join(" + ")) + " for every item.</div>";
-    else body = '<div class="msg err"><b>' + bad.length + " purchase line" + (bad.length > 1 ? "s don't" : " doesn't") + " match " + esc(srcNames.join(" + ")) + ".</b>" +
-      (swaps.length ? "<br>Looks swapped: " + swaps.map(esc).join("; ") + "." : "") +
-      (!useInv && unknown.length ? '<br><span class="muted">Case size not recorded for ' + unknown.length + " item(s) on the order; those compare as 0.</span>" : "") +
-      '<table class="rec-t"><thead><tr><th>Item</th><th class="num">' + (useInv ? "Invoiced" : "Ordered") + ' (btl)</th><th class="num">In the file (btl)</th><th class="num">Difference</th><th></th></tr></thead><tbody>' +
-      bad.map(function (r) {
-        var why = !r.ordered ? (useInv ? "not on the invoices" : "not on the order") : !r.inFile ? "missing from StockIn" : r.diff > 0 ? "more than " + (useInv ? "invoiced" : "ordered") : "less than " + (useInv ? "invoiced" : "ordered");
-        return "<tr><td>" + esc(r.name) + '</td><td class="num">' + num.format(r.want) + '</td><td class="num">' + num.format(r.got) + '</td><td class="num neg">' + (r.diff > 0 ? "+" : "") + num.format(r.diff) +
-          (r.dc != null && Math.abs(r.dc - Math.round(r.dc)) < 0.001 ? " (" + (r.dc > 0 ? "+" : "") + r.dc + " case" + (Math.abs(r.dc) === 1 ? "" : "s") + ")" : "") + "</td><td>" + why + "</td></tr>";
-      }).join("") + "</tbody></table></div>";
-    var shortHtml = shorts.length ? '<div class="msg warn"><b>Invoices differ from the order on ' + shorts.length + " item" + (shorts.length > 1 ? "s" : "") + "</b> (short supply is refunded to the eBevco wallet; this doesn't block saving):" +
-      '<div class="warn-list">' + shorts.map(function (x) { return esc(x.name) + ": ordered " + num.format(x.o) + ", invoiced " + num.format(x.d) + " btl" + (x.d < x.o ? " (short " + num.format(x.o - x.d) + ")" : " (more than ordered)"); }).join("<br>") + "</div></div>" : "";
-    var autoHtml = auto.length ? '<div class="muted rec-auto">Matched by size and MRP: ' + auto.map(function (ln) { return esc(ln.brand + " " + ln.ml + " → " + ln.item); }).join("; ") + ". Saved as matches when you save the report.</div>" : "";
-    var ack = bad.length ? '<label class="rec-ack"><input type="checkbox" id="rec-ack"' + (p.recAck ? " checked" : "") + "> I've checked these differences; save anyway</label>" :
-      p.rec.needPdf ? '<label class="rec-ack"><input type="checkbox" id="rec-ack"' + (p.recAck ? " checked" : "") + "> Save without the invoices (purchases won't be checked)</label>" : "";
-    var errs = (p.invErrs || []).length ? '<div class="msg err">' + p.invErrs.map(esc).join("<br>") + "</div>" : "";
-    // Money: the order's amount against what was invoiced; short supply comes back to the eBevco wallet
-    var ordAmt = open.filter(function (o) { return p.recSel["i" + o.id] && o.draft_amount; }).reduce(function (a, o) { return a + Number(o.draft_amount); }, 0);
-    var invAmt = invUsed.reduce(function (a, x) { return a + (x.amount || 0); }, 0);
-    var moneyHtml = useInv && ordAmt ? '<div class="msg ' + (ordAmt - invAmt > 1 ? "warn" : "ok") + '"><b>Money:</b> order ' + inr.format(ordAmt) + " · invoiced " + inr.format(invAmt) +
-      (ordAmt - invAmt > 1 ? " · <b>" + inr.format(ordAmt - invAmt) + "</b> should come back to the eBevco wallet for the short supply" : invAmt - ordAmt > 1 ? " · invoiced " + inr.format(invAmt - ordAmt) + " more than the order" : " · nothing due back") + "</div>" : "";
-    p.rec.money = { order: ordAmt, invoiced: invAmt };
-    return '<div class="rec"><h4>Purchase check</h4><div class="muted">StockIn in this file against the eBevco invoices.</div>' + errs + askPdf + invBlock + pickHtml + body + ack + autoHtml + shortHtml + moneyHtml + (p.readOnly ? "" : ordPick) + "</div>";
+    if (!totalIn && !sel.length) body = '<div class="msg ok">No purchases in this file.' + (waiting.length ? " " + waiting.length + " order" + (waiting.length > 1 ? "s stay" : " stays") + " open, waiting for delivery." : "") + "</div>";
+    else if (!bad.length) body = '<div class="msg ok"><b>Purchases match.</b> StockIn equals the order' + (sel.length > 1 ? "s" : "") + " for every item (" + num.format(totalIn) + " bottles).</div>";
+    else {
+      var short = bad.filter(function (r) { return r.diff < 0; }).length, extra = bad.length - short;
+      body = '<div class="msg err"><b>' + bad.length + " item" + (bad.length > 1 ? "s don't" : " doesn't") + " match" + (sel.length ? " the order" + (sel.length > 1 ? "s" : "") : " any open order") + ".</b> " +
+        [short ? short + " short or not delivered" : "", extra ? extra + " more than ordered or not on an order" : ""].filter(Boolean).join(", ") + "." +
+        (unknown.length ? '<br><span class="muted">Case size not recorded for ' + unknown.length + " ordered item(s); those count as 0.</span>" : "") +
+        '<table class="rec-t"><thead><tr><th>Item</th><th class="num">Ordered (btl)</th><th class="num">StockIn (btl)</th><th class="num">Difference</th><th></th></tr></thead><tbody>' +
+        bad.map(function (r) {
+          var why = !r.ordered ? "not on any order" : !r.inFile ? "not delivered" : r.diff > 0 ? "more than ordered" : "short delivery";
+          var dc = r.n ? r.diff / r.n : null;
+          return '<tr class="rec-bad"><td><b>' + esc(r.name) + '</b></td><td class="num">' + num.format(r.want) + '</td><td class="num">' + num.format(r.got) + '</td><td class="num neg"><b>' + (r.diff > 0 ? "+" : "") + num.format(r.diff) + "</b>" +
+            (dc != null && Math.abs(dc - Math.round(dc)) < 0.001 ? " (" + (dc > 0 ? "+" : "") + dc + " case" + (Math.abs(dc) === 1 ? "" : "s") + ")" : "") + "</td><td>" + why + "</td></tr>";
+        }).join("") + "</tbody></table>" +
+        '<div class="muted">If the Excel is wrong, fix it and upload it again for the same date. If the delivery really was like this, accept below.</div></div>';
+    }
+    var ack = bad.length ? '<label class="rec-ack"><input type="checkbox" id="rec-ack"' + (p.recAck ? " checked" : "") + "> I've checked these differences and accept them</label>" : "";
+    return '<div class="rec"><h4>Purchase check</h4><div class="muted">StockIn in this file against what was ordered.</div>' + body + ack + pick + "</div>";
   }
 
   async function renderPending() {
@@ -6052,7 +5836,7 @@
     var exists = await sb.from("stock_reports").select("report_date").eq("report_date", p.date).maybeSingle();
     var replacing = !exists.error && exists.data;
     var locked = replacing && isFrozen(p.date);
-    var recHtml = await purchaseCheck(p), recBlock = p.rec.unmatched.length > 0 || ((p.rec.bad.length > 0 || p.rec.needPdf) && !p.recAck);
+    var recHtml = await purchaseCheck(p), recBlock = p.rec.bad.length > 0 && !p.recAck;
 
     pv.innerHTML =
       '<label>Report date <input type="date" id="pv-date" value="' + p.date + '"></label>' +
@@ -6072,7 +5856,7 @@
         '<div class="warn-list">' + badBal.slice(0, 30).map(esc).join("<br>") + "</div></div>" : "") +
       carry + recHtml +
       (locked ? '<div class="msg err">' + fmtLong(p.date) + " is locked: a later day is uploaded and this day balances. It can't be replaced.</div>" : "") +
-      '<div class="form-actions"><button class="primary" id="pv-save" type="button"' + (locked || recBlock ? " disabled" : "") + (recBlock ? ' title="Purchases don\'t match the order. Fix the file, or tick that you\'ve checked the differences."' : "") + ">" + (replacing ? "Replace report" : "Save report") + '</button><button class="ghost" id="pv-cancel" type="button">Cancel</button></div>';
+      '<div class="form-actions"><button class="primary" id="pv-save" type="button"' + (locked || recBlock ? " disabled" : "") + (recBlock ? ' title="Purchases don\'t match the order. Upload a corrected Excel, or tick that you accept the differences."' : "") + ">" + (replacing ? "Replace report" : "Save report") + '</button><button class="ghost" id="pv-cancel" type="button">Cancel</button></div>';
 
     $("pv-date").onchange = function () { if (this.value) { p.date = this.value; renderPending(); } };
     $("pv-cancel").onclick = function () { state.pending = null; pv.hidden = true; pv.innerHTML = ""; };
@@ -6081,12 +5865,8 @@
     pv.querySelectorAll("[data-recgone]").forEach(function (b) { b.onclick = async function () {
       var r = await sb.from("bevco_indents").update({ status: "cancelled" }).eq("id", Number(b.dataset.recgone));
       if (r.error) { toast("Couldn't update: " + r.error.message); return; }
-      delete p.recSel["i" + b.dataset.recgone]; toast("Marked as not coming"); renderPending(); }; });
-    if ($("rec-ack")) $("rec-ack").onchange = function () { p.recAck = this.checked; $("pv-save").disabled = locked || p.rec.unmatched.length > 0 || !this.checked; };
-    pv.querySelectorAll("[data-invpick]").forEach(function (sel) { sel.onchange = function () {
-      if (!sel.value) return; var ij = sel.dataset.invpick.split(":"); p.invs[+ij[0]].lines[+ij[1]].pick = sel.value; renderPending(); }; });
-    pv.querySelectorAll("[data-invdrop]").forEach(function (b) { b.onclick = function () { p.invSkip[b.dataset.invdrop] = 1; renderPending(); }; });
-    pv.querySelectorAll("[data-invuse]").forEach(function (b) { b.onclick = function () { delete p.invSkip[b.dataset.invuse]; renderPending(); }; });
+      delete p.recSel["i" + b.dataset.recgone]; toast("Order cancelled"); renderPending(); }; });
+    if ($("rec-ack")) $("rec-ack").onchange = function () { p.recAck = this.checked; $("pv-save").disabled = locked || !this.checked; };
   }
 
   async function savePending() {
@@ -6097,24 +5877,21 @@
     btn.disabled = false; btn.textContent = "Save report";
     if (r.error) { toast("Couldn't save: " + r.error.message); return; }
     toast("Report for " + fmtDate(p.date) + " saved (" + r.data + " items)");
-    setTimeout(function () { invShow(); }, 50);
-    if (p.rec && p.rec.invUsed.length) {
-      var maps = {}, invRowsSave = p.rec.invUsed.map(function (iv) {
-        iv.lines.forEach(function (ln) { if (ln.item && ln.how !== "saved") maps[ln.item] = { item_name: ln.item, brand: ln.brand, ml: ln.ml, mrp: ln.mrp, updated_at: new Date().toISOString() }; });
-        var row = invRow(iv, p.date); if (!iv.generated_on) delete row.generated_on; return row;
-      });
-      var ir = await sb.from("bevco_invoices").upsert(invRowsSave, { onConflict: "invoice_no" });
-      if (ir.error) toast("Report saved, but the invoices weren't: " + ir.error.message);
-      // only items not already matched to another eBevco name (matches are one per item)
-      var mk = Object.keys(maps); if (mk.length) {
-        var ex = await sb.from("bevco_map").select("item_name").in("item_name", mk), have = {}; (ex.data || []).forEach(function (x) { have[x.item_name] = 1; });
-        var fresh = mk.filter(function (k) { return !have[k] || p.invs.some(function (iv) { return iv.lines.some(function (ln) { return ln.how === "picked" && ln.item === k; }); }); }).map(function (k) { return maps[k]; });
-        if (fresh.length) await sb.from("bevco_map").upsert(fresh, { onConflict: "item_name" });
+    if (p.rec) {
+      // ticked orders (and their duplicate records) are received on this date; unticked ones that were received on it go back to open
+      var recIds = p.rec.sel.map(function (o) { return o.id; });
+      var dupIds = p.rec.sel.length ? (await sb.from("bevco_indents").select("id,items").in("status", OPEN_INDENT)).data || [] : [];
+      var sigs = p.rec.sel.map(ordSig);
+      dupIds.forEach(function (o) { if (recIds.indexOf(o.id) < 0 && sigs.indexOf(ordSig(o)) >= 0) recIds.push(o.id); });
+      var back = p.rec.open.filter(function (o) { return o.status === "received" && recIds.indexOf(o.id) < 0; }).map(function (o) { return o.id; });
+      if (back.length) await sb.from("bevco_indents").update({ status: "ordered", received_date: null, recon: null }).in("id", back);
+      if (recIds.length) {
+        var ur = await sb.from("bevco_indents").update({ status: "received", received_date: p.date,
+          recon: { matched: !p.rec.bad.length, accepted_by_owner: !!p.recAck, checked_at: new Date().toISOString(),
+            diffs: p.rec.bad.map(function (x) { return { item: x.name, ordered: x.want, received: x.got }; }) } }).in("id", recIds);
+        if (ur.error) toast("Report saved, but the orders weren't marked received: " + ur.error.message);
       }
     }
-    var recIds = Object.keys(p.recSel || {}).filter(function (k) { return k[0] === "i" && p.recSel[k]; }).map(function (k) { return Number(k.slice(1)); });
-    if (recIds.length && p.rec) await sb.from("bevco_indents").update({ status: "received", received_date: p.date,
-      recon: { matched: !p.rec.bad.length, checked_by_owner: !!p.recAck, invoices: p.rec.invUsed.map(function (x) { return x.invoice_no; }), short: p.rec.shorts, money: p.rec.money, diffs: p.rec.bad.map(function (x) { return { item: x.name, ordered: x.want, received: x.got }; }) } }).in("id", recIds);
     state.pending = null; $("rep-preview").hidden = true; $("rep-preview").innerHTML = "";
     if (p.date.slice(0, 7) !== state.month) { state.month = p.date.slice(0, 7); $("month").value = state.month; }
     state.detailDate = p.date; state.detailFilter = "sold";
