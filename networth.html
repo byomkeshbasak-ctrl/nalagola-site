@@ -368,6 +368,14 @@
   .ct-detgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px 22px; padding: 4px 0 12px; font-size: 0.82rem; }
   .ct-detgrid > div > span:first-child { display: block; color: var(--muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 2px; }
   .ct-detgrid em { font-style: normal; }
+  .ct-chart { padding: 4px 0 14px; max-width: 900px; }
+  .ct-chart-head { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 0.72rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 4px; }
+  .ct-chart-head .ct-dim { text-transform: none; letter-spacing: 0; }
+  .ct-chart-msg { font-size: 0.8rem; color: var(--muted); padding: 10px 0; }
+  .ct-ch { width: 100%; height: auto; display: block; }
+  .ct-ch-ax, .ct-ch-tag { font-size: 10px; fill: var(--muted); }
+  .ct-ch-lab { font-size: 10.5px; }
+  .ct-ch-tipt { font-size: 11px; fill: var(--text); paint-order: stroke; stroke: var(--bg, #1b1918); stroke-width: 3px; }
   .ct-t.ct-compact .ct-buy { margin-top: 0; padding: 4px 12px; }
   .ct-buy.warn { background: var(--amber); }
   .ct-buy.ct-cgtt { background: transparent; color: var(--red); border: 1px solid rgba(239, 143, 143, 0.5); white-space: nowrap; }
@@ -5460,9 +5468,11 @@
         "<div><span>Value now</span>" + inr.format(q2 * lc) + (p.prev_close ? ' · <span class="' + (lc >= Number(p.prev_close) ? "pos" : "neg") + '">' + ctPct(lc / Number(p.prev_close) - 1) + " today</span>" : "") + " · day " + p.days_held + "</div>" +
         "<div><span>Stops</span>hard " + inr2.format(hard) + " · trailing " + (trail ? inr2.format(trail) : "starts above " + inr2.format(ctSnap(ep * 1.3, ctTk(p.symbol), "c"))) + " · " + ctPct(-toStop) + " to stop</div>" +
         '<div><span>Kite</span><em class="ct-slinfo" data-pos="' + p.id + '">–</em></div>' +
-        "</div></td></tr>";
+        '</div><div class="ct-chart" data-sym="' + esc(p.symbol) + '" data-entry="' + ep + '" data-edate="' + esc(p.entry_date || "") + '" data-ddate="' + esc(p.deal_date || "") +
+        '" data-stop="' + Number(p.stop) + '" data-trail="' + (trail ? "" : ctSnap(ep * 1.3, ctTk(p.symbol), "c")) + '" data-live="' + lc + '"></div></td></tr>';
     }).join("") + "</tbody>" : '<tbody><tr><td class="ct-empty">No open positions. New ones are bought at the open the day after a qualifying deal.</td></tr></tbody>';
 
+    ctCharts($("ct-open"));
     // Closed trades
     var cl2 = closed.slice().sort(function (a, b) { return a.exit_date < b.exit_date ? 1 : -1; });
     $("ct-closed-s").textContent = closed.length ? "realised " + ctSigned(real) : "";
@@ -5591,7 +5601,65 @@
   function ctToggle(tr) {
     var k = tr.dataset.x, det = tr.parentNode.querySelector('.ct-det[data-for="' + k + '"]'); if (!det) return;
     var open = det.hidden; det.hidden = !open; tr.classList.toggle("open", open); tr.setAttribute("aria-expanded", open);
-    if (open) ctExpanded.add(k); else ctExpanded.delete(k);
+    if (open) { ctExpanded.add(k); ctCharts(det); } else ctExpanded.delete(k);
+  }
+  // Price chart in an open position's detail: 6 months of daily closes with the entry, the stop and where trailing starts.
+  // History comes from the stock-chart edge function (Yahoo daily bars), fetched once per stock per visit.
+  var ctHist = {};
+  function ctCharts(root) {
+    (root || document).querySelectorAll(".ct-chart").forEach(function (el) {
+      if (el.closest("[hidden]")) return;
+      var sym = el.dataset.sym, h = ctHist[sym];
+      if (h && h.bars) return ctDrawChart(el, h);
+      if (h && h.error) { el.innerHTML = '<div class="ct-chart-msg">' + esc(h.error) + "</div>"; return; }
+      el.innerHTML = '<div class="ct-chart-msg">Loading the chart…</div>';
+      if (h && h.p) return;
+      ctHist[sym] = { p: sb.functions.invoke("stock-chart", { body: { symbol: sym, range: "6mo" } }).then(function (x) {
+        var d = x.data || {}; ctHist[sym] = d.bars && d.bars.length ? { bars: d.bars, ex: d.exchange } : { error: d.error || "Chart not available right now" };
+        document.querySelectorAll('.ct-chart[data-sym="' + sym + '"]').forEach(function (e2) { if (!e2.closest("[hidden]")) ctCharts(e2.parentNode); });
+      }) };
+    });
+  }
+  function ctDrawChart(el, h) {
+    var D = el.dataset, bars = h.bars.slice(), live = Number(D.live), today = todayISO();
+    if (live > 0 && bars.length && bars[bars.length - 1].d < today) bars.push({ d: today, c: live, h: live, l: live });
+    else if (live > 0 && bars.length) bars[bars.length - 1] = Object.assign({}, bars[bars.length - 1], { c: live });
+    var W = 760, H = 230, L = 8, R = 92, T = 26, B = 22, n = bars.length;
+    var lines = [{ v: Number(D.entry), c: "var(--gold)", t: "Entry", dash: "5 4" }, { v: Number(D.stop), c: "var(--red)", t: "Stop", dash: "5 4" }];
+    if (Number(D.trail) > 0) lines.push({ v: Number(D.trail), c: "var(--green)", t: "Trail", dash: "2 4" });
+    var lo = Infinity, hi = -Infinity;
+    bars.forEach(function (b) { lo = Math.min(lo, b.l || b.c); hi = Math.max(hi, b.h || b.c); });
+    lines.forEach(function (x) { if (x.v > 0) { lo = Math.min(lo, x.v); hi = Math.max(hi, x.v); } });
+    var pad = (hi - lo) * 0.06 || hi * 0.02; lo -= pad; hi += pad;
+    var X = function (i) { return L + (W - L - R) * (n > 1 ? i / (n - 1) : 0.5); }, Y = function (v) { return T + (H - T - B) * (1 - (v - lo) / (hi - lo)); };
+    var path = bars.map(function (b, i) { return (i ? "L" : "M") + X(i).toFixed(1) + " " + Y(b.c).toFixed(1); }).join("");
+    var up = bars[n - 1].c >= Number(D.entry), col = up ? "var(--green)" : "var(--red)";
+    var area = path + "L" + X(n - 1).toFixed(1) + " " + (H - B) + "L" + X(0).toFixed(1) + " " + (H - B) + "Z";
+    var idx = function (d) { if (!d) return -1; for (var i = 0; i < n; i++) if (bars[i].d >= d) return i; return -1; };
+    var mark = function (d, t, row) { var i = idx(d); if (i < 0) return ""; var x = X(i).toFixed(1); return '<line x1="' + x + '" x2="' + x + '" y1="' + T + '" y2="' + (H - B) + '" stroke="var(--muted)" stroke-opacity=".45" stroke-dasharray="2 3"/><text x="' + x + '" y="' + (T - 4 - (row || 0) * 11) + '" class="ct-ch-tag" text-anchor="' + (row ? "start" : "end") + '" dx="' + (row ? 3 : -3) + '">' + t + "</text>"; };
+    var ticks = [], lastM = "";
+    bars.forEach(function (b, i) { var m = b.d.slice(0, 7); if (m !== lastM) { lastM = m; if (i > 0) ticks.push('<text x="' + X(i).toFixed(1) + '" y="' + (H - 6) + '" class="ct-ch-ax" text-anchor="middle">' + new Date(b.d + "T00:00:00").toLocaleDateString("en-IN", { month: "short" }) + "</text>"); } });
+    var lab = lines.filter(function (x) { return x.v > 0; }).map(function (x) {
+      var y = Y(x.v).toFixed(1);
+      return '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y + '" y2="' + y + '" stroke="' + x.c + '" stroke-dasharray="' + x.dash + '" stroke-width="1"/>' +
+        '<text x="' + (W - R + 4) + '" y="' + (Number(y) + 3.5) + '" class="ct-ch-lab" fill="' + x.c + '">' + x.t + " " + inr2.format(x.v).replace(/\.00$/, "") + "</text>";
+    }).join("");
+    var lastY = Y(bars[n - 1].c).toFixed(1);
+    el.innerHTML = '<div class="ct-chart-head"><span>Price, last 6 months</span><span class="ct-dim">' + esc(h.ex || "NSE") + " daily closes · dashed lines: entry, stop" + (Number(D.trail) > 0 ? ", trailing starts" : "") + "</span></div>" +
+      '<svg viewBox="0 0 ' + W + " " + H + '" class="ct-ch" role="img" aria-label="' + esc(D.sym) + ' price chart">' +
+      '<path d="' + area + '" fill="' + col + '" fill-opacity=".08"/>' + mark(D.ddate, "deal", 0) + mark(D.edate, "bought", 1) + lab +
+      '<path d="' + path + '" fill="none" stroke="' + col + '" stroke-width="1.6" stroke-linejoin="round"/>' +
+      '<circle cx="' + X(n - 1).toFixed(1) + '" cy="' + lastY + '" r="3" fill="' + col + '"/>' + ticks.join("") +
+      '<rect class="ct-ch-hit" x="' + L + '" y="' + T + '" width="' + (W - L - R) + '" height="' + (H - T - B) + '" fill="transparent"/>' +
+      '<g class="ct-ch-tip" visibility="hidden"><line y1="' + T + '" y2="' + (H - B) + '" stroke="var(--muted)" stroke-opacity=".6"/><circle r="3" fill="var(--text)"/><text class="ct-ch-tipt" y="' + (T + 14) + '"></text></g></svg>';
+    var svg = el.querySelector("svg"), tip = svg.querySelector(".ct-ch-tip"), tl = tip.querySelector("line"), tc = tip.querySelector("circle"), tt = tip.querySelector("text");
+    svg.querySelector(".ct-ch-hit").addEventListener("mousemove", function (e) {
+      var r = svg.getBoundingClientRect(), x = (e.clientX - r.left) * W / r.width, i = Math.max(0, Math.min(n - 1, Math.round((x - L) / (W - L - R) * (n - 1)))), b = bars[i], px = X(i);
+      tip.setAttribute("visibility", "visible"); tl.setAttribute("x1", px); tl.setAttribute("x2", px); tc.setAttribute("cx", px); tc.setAttribute("cy", Y(b.c));
+      tt.textContent = fmtDate(b.d) + " · " + inr2.format(b.c) + " · " + (b.c / Number(D.entry) - 1 >= 0 ? "+" : "") + ((b.c / Number(D.entry) - 1) * 100).toFixed(1) + "% vs entry";
+      tt.setAttribute("x", px > W / 2 ? px - 8 : px + 8); tt.setAttribute("text-anchor", px > W / 2 ? "end" : "start");
+    });
+    svg.querySelector(".ct-ch-hit").addEventListener("mouseleave", function () { tip.setAttribute("visibility", "hidden"); });
   }
   document.addEventListener("click", function (e) { var tr = e.target.closest("tr.ct-row"); if (!tr || e.target.closest("button, a, input")) return; ctToggle(tr); });
   document.addEventListener("keydown", function (e) { if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches("tr.ct-row")) { e.preventDefault(); ctToggle(e.target); } });
