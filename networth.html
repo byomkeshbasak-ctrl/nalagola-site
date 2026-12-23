@@ -4460,6 +4460,10 @@
   // Estimated value of the flat: the ₹2.25 Cr purchase price grown at a steady 15% a year (owner's choice) from the
   // purchase date, stepped once a month (≈1.17% a month).
   HL.val = { anchor: HL.homeValue, anchorDate: HL.disbursed, growth: 0.15 };
+  // Costs counted in "Profit or loss if sold". Stamp duty and registration were paid when buying, so they're part of your
+  // cash in; brokerage is paid on the sale value. Estimates at West Bengal rates (urban area, over ₹1 Cr: 7% stamp duty,
+  // 1% registration fee) until the actual receipts are entered here; brokerage 1% of the sale price plus 18% GST.
+  HL.costs = { stamp: Math.round(HL.homeValue * 0.07), reg: Math.round(HL.homeValue * 0.01), actual: false, brokerPct: 0.01, gst: 0.18 };
   function hlMonthsSince(a, b) { var x = a.split("-"), y = b.split("-"); var m = (+y[0] - +x[0]) * 12 + (+y[1] - +x[1]); if (+y[2] < +x[2] && +y[2] !== new Date(+y[0], +y[1], 0).getDate()) m--; return m; }
   function hlValueOn(d) {
     if (d < HL.val.anchorDate) return HL.homeValue;
@@ -4544,25 +4548,28 @@
   });
   // If the flat were sold in a given month (right after that month's EMI), at the estimated value (15% a year):
   //   sale value − loan still to repay − cash you've put in (your down payment + every EMI paid so far) = profit or loss.
-  // Stamp duty, registration, brokerage and tax on the gain aren't counted.
+  // Your cash in also counts the stamp duty and registration paid when buying; brokerage (with GST) comes off the sale value.
+  // Tax on the gain isn't counted.
   function renderHlSell() {
     if (!$("hl-sell")) return;
-    var h = hlNow(), t = todayISO(), own = HL.own.reduce(function (a, x) { return a + x; }, 0), emis = 0;
+    var C = HL.costs, buyCost = C.stamp + C.reg, brk = function (v) { return v * C.brokerPct * (1 + C.gst); };
+    var h = hlNow(), t = todayISO(), own = HL.own.reduce(function (a, x) { return a + x; }, 0) + buyCost, emis = 0;
     var rows = h.sch.map(function (x) {
       emis += x.emi;
-      var v = hlValueOn(x.date), cash = own + emis, pl = v - x.bal - cash;
-      return { date: x.date, n: x.n, v: v, bal: x.bal, emis: emis, cash: cash, pl: pl, ret: pl / cash };
+      var v = hlValueOn(x.date), b = brk(v), cash = own + emis, pl = v - b - x.bal - cash;
+      return { date: x.date, n: x.n, v: v, brk: b, bal: x.bal, emis: emis, cash: cash, pl: pl, ret: pl / cash };
     });
-    var cur = rows.filter(function (r) { return r.date <= t; }).slice(-1)[0];
-    var nowV = hlValueNow(), nowBal = h.outstanding, nowCash = own + h.paid.reduce(function (a, x) { return a + x.emi; }, 0), nowPl = nowV - nowBal - nowCash;
+    var nowV = hlValueNow(), nowB = brk(nowV), nowBal = h.outstanding, nowCash = own + h.paid.reduce(function (a, x) { return a + x.emi; }, 0), nowPl = nowV - nowB - nowBal - nowCash;
     var be = rows.find(function (r) { return r.pl >= 0; });
-    $("hl-sell-s").innerHTML = "Sold today at " + inr.format(nowV) + ": repay the loan " + inr.format(nowBal) + " and you've put in " + inr.format(nowCash) + ' (down payment + EMIs paid), so <b class="' + (nowPl >= 0 ? "pos" : "neg") + '">' + (nowPl >= 0 ? "profit " : "loss ") + inr.format(Math.abs(nowPl)) + "</b>" +
-      (be ? ". First month in profit: " + fmtDate(be.date) : "") + ". Value grows " + (HL.val.growth * 100) + "% a year; stamp duty, registration, brokerage and tax on the gain aren't included.";
+    $("hl-sell-s").innerHTML = "Sold today at " + inr.format(nowV) + ": pay brokerage " + inr.format(nowB) + ", repay the loan " + inr.format(nowBal) + " and you've put in " + inr.format(nowCash) +
+      " (down payment, stamp duty " + inr.format(C.stamp) + ", registration " + inr.format(C.reg) + ' and EMIs paid), so <b class="' + (nowPl >= 0 ? "pos" : "neg") + '">' + (nowPl >= 0 ? "profit " : "loss ") + inr.format(Math.abs(nowPl)) + "</b>" +
+      (be ? ". First month in profit: " + fmtDate(be.date) : "") + ". Value grows " + (HL.val.growth * 100) + "% a year. Brokerage is " + (C.brokerPct * 100) + "% of the sale price + " + (C.gst * 100) + "% GST" +
+      (C.actual ? "" : "; stamp duty (7%) and registration (1%) are estimates at West Bengal rates until the actual amounts are entered") + ". Tax on the gain isn't included.";
     var years = {}, order = [];
     // only EMI dates still to come; past ones (and a year with none left) are left out
     rows.filter(function (r) { return r.date > t; }).forEach(function (r) { var y = r.date.slice(0, 4); if (!years[y]) { years[y] = []; order.push(y); } years[y].push(r); });
-    var cells = function (r) { return '<td class="num">' + inr.format(r.v) + '</td><td class="num">' + inr.format(r.bal) + '</td><td class="num">' + inr.format(r.emis) + '</td><td class="num">' + inr.format(r.cash) + '</td><td class="num ' + (r.pl >= 0 ? "pos" : "neg") + '">' + (r.pl >= 0 ? "+" : "−") + inr.format(Math.abs(r.pl)) + '</td><td class="num ' + (r.pl >= 0 ? "pos" : "neg") + '">' + (r.ret * 100).toFixed(1) + "%</td>"; };
-    $("hl-sell").innerHTML = '<thead><tr><th>Year</th><th class="num">Sale value</th><th class="num">Loan to repay</th><th class="num">EMIs paid</th><th class="num">Your cash in</th><th class="num">Profit / loss</th><th class="num">On your cash</th></tr></thead><tbody>' +
+    var cells = function (r) { return '<td class="num">' + inr.format(r.v) + '</td><td class="num">' + inr.format(r.brk) + '</td><td class="num">' + inr.format(r.bal) + '</td><td class="num">' + inr.format(r.emis) + '</td><td class="num">' + inr.format(r.cash) + '</td><td class="num ' + (r.pl >= 0 ? "pos" : "neg") + '">' + (r.pl >= 0 ? "+" : "−") + inr.format(Math.abs(r.pl)) + '</td><td class="num ' + (r.pl >= 0 ? "pos" : "neg") + '">' + (r.ret * 100).toFixed(1) + "%</td>"; };
+    $("hl-sell").innerHTML = '<thead><tr><th>Year</th><th class="num">Sale value</th><th class="num">Brokerage</th><th class="num">Loan to repay</th><th class="num">EMIs paid</th><th class="num">Your cash in</th><th class="num">Profit / loss</th><th class="num">On your cash</th></tr></thead><tbody>' +
       order.map(function (y) {
         var Y = years[y], last = Y[Y.length - 1], open = hlSellOpen[y];
         return '<tr class="hl-year" data-hlsy="' + y + '"><td><span class="caret">' + (open ? "▾" : "▸") + "</span>" + y + "<small>at year end</small></td>" + cells(last) + "</tr>" +
