@@ -5737,7 +5737,8 @@
     // Open orders, plus any already closed against this same date (so a corrected Excel is checked again)
     var q = await Promise.all([
       sb.from("bevco_indents").select("*").in("status", OPEN_INDENT).order("created_at"),
-      sb.from("bevco_indents").select("*").eq("status", "received").eq("received_date", p.date).order("created_at")
+      sb.from("bevco_indents").select("*").eq("status", "received").eq("received_date", p.date).order("created_at"),
+      sb.from("bevco_indents").select("id,indent_no,created_at,pickup,items").eq("status", "cancelled").eq("pickup", p.date).order("created_at")
     ]);
     var seen = {}, open = [];
     (q[1].data || []).concat(q[0].data || []).forEach(function (o) {
@@ -5799,6 +5800,11 @@
         }).join("") + "</tbody></table>" +
         '<div class="muted">If the Excel is wrong, fix it and upload it again for the same date. If the delivery really was like this, accept below.</div></div>';
     }
+    // Orders for this pick-up day that were cancelled (by mistake, perhaps) can be put back
+    var gone = (q[2].data || []).map(function (o) {
+      return '<div class="rec-row"><span class="muted">' + esc(ordLabel(o) + " · " + (o.items || []).length + " items · cancelled") + '</span><button type="button" class="link-btn" data-recback="' + o.id + '">restore</button></div>';
+    }).join("");
+    if (gone) pick += '<div class="rec-src"><b>Cancelled orders for this pick-up day</b>' + gone + "</div>";
     var ack = bad.length ? '<label class="rec-ack"><input type="checkbox" id="rec-ack"' + (p.recAck ? " checked" : "") + "> I've checked these differences and accept them</label>" : "";
     return '<div class="rec"><h4>Purchase check</h4><div class="muted">StockIn in this file against what was ordered.</div>' + body + ack + pick + "</div>";
   }
@@ -5871,9 +5877,14 @@
     $("pv-save").onclick = savePending;
     pv.querySelectorAll("[data-recsel]").forEach(function (c) { c.onchange = function () { p.recSel[c.dataset.recsel] = c.checked; p.recAck = false; renderPending(); }; });
     pv.querySelectorAll("[data-recgone]").forEach(function (b) { b.onclick = async function () {
+      if (!confirm("Cancel this order? Its items won't be checked against this file. You can restore it from the purchase check.")) return;
       var r = await sb.from("bevco_indents").update({ status: "cancelled" }).eq("id", Number(b.dataset.recgone));
       if (r.error) { toast("Couldn't update: " + r.error.message); return; }
       delete p.recSel["i" + b.dataset.recgone]; toast("Order cancelled"); renderPending(); }; });
+    pv.querySelectorAll("[data-recback]").forEach(function (b) { b.onclick = async function () {
+      var r = await sb.from("bevco_indents").update({ status: "pay_later" }).eq("id", Number(b.dataset.recback)).eq("status", "cancelled");
+      if (r.error) { toast("Couldn't restore: " + r.error.message); return; }
+      p.recSel = p.recSel || {}; p.recSel["i" + b.dataset.recback] = true; toast("Order restored"); renderPending(); }; });
     if ($("rec-ack")) $("rec-ack").onchange = function () { p.recAck = this.checked; $("pv-save").disabled = locked || !this.checked; };
   }
 
