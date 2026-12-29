@@ -144,6 +144,22 @@
   }
   .tab[aria-selected="true"] { color: var(--gold); border-color: var(--gold); }
 
+  .inc-card { margin-top: 18px; }
+  .inc-card .list-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .inc-pick { margin: 0 0 0 auto; display: flex; align-items: center; gap: 8px; }
+  .inc-pick select { min-width: 180px; }
+  .inc-sum { display: flex; gap: 12px; flex-wrap: wrap; margin: 10px 0 12px; }
+  .inc-sum > div { border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; min-width: 160px; }
+  .inc-sum span { display: block; font-size: 0.75rem; color: var(--muted); }
+  .inc-sum b { font-size: 1.1rem; }
+  .inc-sum b.neg { color: var(--red, #e07a6f); }
+  table.inc-t select { margin: 0; padding: 4px 8px; width: auto; }
+  .inc-ok { color: var(--green, #7fcf9a); font-weight: 600; }
+  .inc-no { color: var(--red, #e07a6f); font-weight: 600; }
+  tr.inc-due td { background: rgba(220, 80, 60, 0.07); }
+  .inc-h { margin: 18px 0 6px; font-size: 0.95rem; }
+  .inc-setup { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 10px; }
+  .inc-setup summary { cursor: pointer; font-weight: 600; }
   .panel { margin-top: 18px; display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 18px; align-items: start; }
   @media (max-width: 960px) { .panel { grid-template-columns: minmax(0, 1fr); } }
   .panel > *, .breakdowns > * { min-width: 0; }
@@ -1165,6 +1181,19 @@
           <div class="table-wrap tall" role="region" aria-label="Items and costs" tabindex="0"><table id="items-table" aria-label="Items and costs"></table></div>
         </div>
       </div>
+      <div class="card inc-card">
+        <div class="list-head">
+          <h2>Distributor incentives</h2>
+          <label class="co-pick inc-pick">Company <select id="inc-company"></select></label>
+        </div>
+        <p class="note">Incentives from Other income, matched to the month of lifting they pay for. A payment is put against the month before it was received; change it if it belongs to another month.</p>
+        <div id="inc-body"><div class="empty">Loading…</div></div>
+        <details class="inc-setup" id="inc-setup">
+          <summary>Payer names <span class="muted" id="inc-setup-s"></span></summary>
+          <p class="note">One-time setup: link each name used in Other income to the company it pays for. Names not linked aren't counted.</p>
+          <div id="inc-payers"></div>
+        </details>
+      </div>
     </section>
 
     <!-- ===== Dues (customer credit) ===== -->
@@ -1740,7 +1769,7 @@
     if (tab === "stmt") loadStatement().then(epInit);
     if (tab === "itax") txLoad();
     if (tab === "indent") loadIndent();
-    if (tab === "items") loadOrders();
+    if (tab === "items") { loadOrders(); loadIncentives(); }
     if (LEDGERS[tab]) { renderForm(); renderLedger(); }
     if (tab === "dues") { resetDuesForm(); renderDues(); }
     if (tab === "book") renderBook();
@@ -6111,6 +6140,106 @@
     html += '<div class="co-note">From the stock received in the daily register this month, in cases using the case sizes on the Indent tab.' + (missing ? " " + missing + " size" + (missing === 1 ? " has" : "s have") + " no case size, so " + (missing === 1 ? "it isn't" : "they aren't") + " counted." : "") + "</div>";
     $("co-body").innerHTML = html;
   }
+  // ---------- Distributor incentives: payments (Other income) against the month of lifting they pay for ----------
+  // Lifting = cases taken in (StockIn) per company per month, counted like Cases ordered. Payer names in Other income are
+  // linked to a company once (incentive_payers). Each payment counts for the month before it was received unless moved (incentive_alloc).
+  state.inc = { company: null, loaded: false };
+  try { state.inc.company = localStorage.getItem("inc-company"); } catch (x) {}
+  var incMon = function (m) { return new Date(m + "-01T00:00:00").toLocaleDateString("en-IN", { month: "short", year: "numeric" }); };
+  var prevMonth = function (d) { var x = new Date(d.slice(0, 7) + "-01T00:00:00"); x.setMonth(x.getMonth() - 1); return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0"); };
+  async function loadIncentives() {
+    var q = await Promise.all([
+      sb.from("other_income").select("id,income_date,source,amount,description").eq("category", "Distributor incentive").order("income_date"),
+      sb.from("incentive_payers").select("*"),
+      sb.from("incentive_alloc").select("*"),
+      fetchAll(function () { return sb.from("stock_report_lines").select("report_date,item_name,mrp,stock_in,size_ml,category").gte("report_date", START_DATE).gt("stock_in", 0).order("report_date").order("item_name"); }),
+      sb.from("case_sizes").select("*")
+    ]);
+    var bad = q.find(function (x) { return x.error; });
+    if (bad) { $("inc-body").innerHTML = '<div class="empty">Couldn\'t load the incentives: ' + esc(bad.error.message) + "</div>"; return; }
+    if (!state.ind.cases || !Object.keys(state.ind.cases).length) {
+      var cases = Object.assign({}, IND_DEFAULT_CASES);
+      (q[4].data || []).forEach(function (c) { cases[c.kind + ":" + c.size_ml] = Number(c.bottles); });
+      state.ind.cases = cases;
+    }
+    state.inc.pay = q[0].data || [];
+    state.inc.payers = {}; (q[1].data || []).forEach(function (p) { state.inc.payers[p.payer] = p.company || ""; });
+    state.inc.alloc = {}; (q[2].data || []).forEach(function (a) { state.inc.alloc[a.income_id] = a.lift_month; });
+    // cases lifted per company per month
+    var lift = {}, czCache = {};
+    (q[3].data || []).forEach(function (l) {
+      var co = companyOf(l.item_name); if (!co) return;
+      var mrp = Number(l.mrp), cat = savedCategory(l.item_name, mrp) || l.category || categoryOf(l.item_name), size = sizeOf(l), key = cleanName(l.item_name) + "|" + size;
+      var cz = czCache[key] || (czCache[key] = caseSizeFor(cat, size, cleanName(l.item_name)));
+      var per = cz.perBottle || cz.missing ? null : cz.n, m = l.report_date.slice(0, 7);
+      var x = (lift[co] = lift[co] || {}), y = (x[m] = x[m] || { cases: 0, bottles: 0, noSize: 0 });
+      y.bottles += Number(l.stock_in) || 0; if (per) y.cases += Number(l.stock_in) / per; else y.noSize += Number(l.stock_in) || 0;
+    });
+    state.inc.lift = lift; state.inc.loaded = true;
+    renderIncentives();
+  }
+  function renderIncentives() {
+    var I = state.inc, names = {}; I.pay.forEach(function (p) { names[(p.source || "").trim()] = (names[(p.source || "").trim()] || 0) + 1; });
+    var tracked = {}; Object.keys(I.payers).forEach(function (n) { if (I.payers[n]) tracked[I.payers[n]] = 1; });
+    var cos = Object.keys(tracked).sort();
+    var sel = $("inc-company");
+    if (!cos.length) { sel.innerHTML = ""; $("inc-body").innerHTML = '<div class="empty">Link a payer name to a company below to start.</div>'; }
+    else {
+      var cur = I.company && tracked[I.company] ? I.company : cos[0]; I.company = cur;
+      sel.innerHTML = cos.map(function (c) { return '<option value="' + esc(c) + '"' + (c === cur ? " selected" : "") + ">" + esc(c) + "</option>"; }).join("");
+      var payers = Object.keys(I.payers).filter(function (n) { return I.payers[n] === cur; });
+      var pays = I.pay.filter(function (p) { return payers.indexOf((p.source || "").trim()) >= 0; }).map(function (p) {
+        return { id: p.id, d: p.income_date, who: (p.source || "").trim(), amt: Number(p.amount) || 0, m: I.alloc[p.id] || prevMonth(p.income_date), moved: !!I.alloc[p.id] };
+      });
+      // months: from the first month of records (or the earliest month a payment is for) to last month
+      var lastM = prevMonth(todayISO()), first = START_DATE.slice(0, 7);
+      pays.forEach(function (p) { if (p.m < first) first = p.m; });
+      var months = []; for (var m = lastM; m >= first; m = prevMonth(m + "-01")) months.push(m);
+      var lift = (I.lift[cur] || {}), fmtC = function (n) { return Math.abs(n - Math.round(n)) < 0.05 ? num.format(Math.round(n)) : n.toFixed(1); };
+      var unpaid = 0, totP = 0, totC = 0, totPc = 0;
+      var rows = months.map(function (m) {
+        var L = lift[m], c = L ? L.cases : 0, got = pays.filter(function (p) { return p.m === m; }), amt = got.reduce(function (a, p) { return a + p.amt; }, 0);
+        var before = m < START_DATE.slice(0, 7);
+        var st = amt ? '<span class="inc-ok">Paid</span>' : before ? '<span class="muted">before records</span>' : c ? '<span class="inc-no">Not paid yet</span>' : '<span class="muted">no lifting</span>';
+        if (!amt && c && !before) unpaid++;
+        totP += amt; if (amt && c) { totC += c; totPc += amt; }
+        return "<tr" + (!amt && c && !before ? ' class="inc-due"' : "") + "><td>" + incMon(m) + '</td><td class="num">' + (before ? "–" : c ? fmtC(c) : "0") + (L && L.noSize ? ' <span class="warn-t" title="Bottles without a case size">+' + num.format(L.noSize) + " btl</span>" : "") +
+          '</td><td class="num">' + (amt ? inr.format(amt) : "–") + '</td><td class="num">' + (amt && c ? inr2.format(amt / c) : "–") + "</td><td>" +
+          got.map(function (p) { return fmtDate(p.d); }).join(", ") + "</td><td>" + st + "</td></tr>";
+      }).join("");
+      var avg = totC ? totPc / totC : 0;
+      var head = '<div class="inc-sum"><div><span>Received</span><b>' + inr.format(totP) + "</b></div><div><span>Average per case</span><b>" + (avg ? inr2.format(avg) : "–") + "</b></div><div><span>Months not paid</span><b" + (unpaid ? ' class="neg"' : "") + ">" + unpaid + "</b></div></div>";
+      var t1 = '<div class="table-wrap"><table class="inc-t"><thead><tr><th>Lifting month</th><th class="num">Cases lifted</th><th class="num">Incentive received</th><th class="num">Per case</th><th>Paid on</th><th></th></tr></thead><tbody>' + rows + "</tbody></table></div>";
+      var opts = function (sel2) { var o = [], d = new Date(); d.setMonth(d.getMonth() + 1);
+        for (var i = 0; i < 18; i++) { d.setMonth(d.getMonth() - 1); var mm = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); o.push('<option value="' + mm + '"' + (mm === sel2 ? " selected" : "") + ">" + incMon(mm) + "</option>"); }
+        return o.join(""); };
+      var t2 = pays.length ? '<h3 class="inc-h">Payments</h3><div class="table-wrap"><table class="inc-t"><thead><tr><th>Received</th><th>Paid by</th><th class="num">Amount</th><th>For lifting month</th></tr></thead><tbody>' +
+        pays.slice().reverse().map(function (p) {
+          return "<tr><td>" + fmtDate(p.d) + "</td><td>" + esc(p.who) + '</td><td class="num">' + inr.format(p.amt) + '</td><td><select class="inc-m" data-incm="' + p.id + '">' + opts(p.m) + "</select>" + (p.moved ? ' <span class="muted">set by you</span>' : "") + "</td></tr>";
+        }).join("") + "</tbody></table></div>" : '<div class="empty">No payments from ' + esc(cur) + " yet.</div>";
+      $("inc-body").innerHTML = head + t1 + t2;
+      $("inc-body").querySelectorAll("[data-incm]").forEach(function (s2) { s2.onchange = async function () {
+        var id = this.dataset.incm, v = this.value;
+        var r = await sb.from("incentive_alloc").upsert({ income_id: id, lift_month: v, updated_at: new Date().toISOString() });
+        if (r.error) { toast("Couldn't save: " + r.error.message); return; }
+        I.alloc[id] = v; toast("Moved to " + incMon(v)); renderIncentives();
+      }; });
+    }
+    // payer name setup
+    var list = Object.keys(names).filter(Boolean).sort(function (a, b) { return a.localeCompare(b); });
+    var unl = list.filter(function (n) { return !I.payers[n]; }).length;
+    $("inc-setup-s").textContent = "· " + list.length + " names, " + unl + " not linked";
+    var coOpts = function (v) { return '<option value="">Not tracked</option>' + COMPANIES.map(function (c) { return c.name; }).sort().map(function (c) { return '<option' + (c === v ? " selected" : "") + ">" + esc(c) + "</option>"; }).join(""); };
+    $("inc-payers").innerHTML = '<div class="table-wrap"><table class="inc-t"><thead><tr><th>Name in Other income</th><th class="num">Payments</th><th>Company</th></tr></thead><tbody>' +
+      list.map(function (n) { return "<tr><td>" + esc(n) + '</td><td class="num">' + names[n] + '</td><td><select data-incp="' + esc(n) + '">' + coOpts(I.payers[n] || "") + "</select></td></tr>"; }).join("") + "</tbody></table></div>";
+    $("inc-payers").querySelectorAll("[data-incp]").forEach(function (s3) { s3.onchange = async function () {
+      var n = this.dataset.incp, v = this.value;
+      var r = await sb.from("incentive_payers").upsert({ payer: n, company: v || null, updated_at: new Date().toISOString() });
+      if (r.error) { toast("Couldn't save: " + r.error.message); return; }
+      I.payers[n] = v; if (v) I.company = v; toast(v ? n + " linked to " + v : n + " not tracked"); renderIncentives();
+    }; });
+  }
+  $("inc-company").addEventListener("change", function () { state.inc.company = this.value; try { localStorage.setItem("inc-company", this.value); } catch (x) {} renderIncentives(); });
   $("co-month").addEventListener("change", function () { state.co.mon = this.value; loadOrders(); });
   $("co-company").addEventListener("change", function () {
     state.co.company = this.value; try { localStorage.setItem("co-company", this.value); } catch (x) {}
