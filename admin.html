@@ -168,6 +168,7 @@
   .inc-chip { display: inline-block; font-size: 0.72rem; font-weight: 600; padding: 3px 10px; border-radius: 999px; }
   .inc-chip.ok { background: rgba(127, 207, 154, 0.14); color: var(--green, #7fcf9a); }
   .inc-chip.no { background: rgba(224, 106, 106, 0.14); color: var(--red, #e07a6f); }
+  .inc-chip.wait { background: rgba(224, 176, 74, 0.14); color: #e9c26a; }
   .inc-chip.mute { background: rgba(255, 255, 255, 0.05); color: var(--muted); }
   .inc-lock { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 0.85rem; }
   .inc-set { display: inline-flex; align-items: center; gap: 8px; }
@@ -6211,7 +6212,8 @@
         return { id: p.id, d: p.income_date, who: (p.source || "").trim(), amt: Number(p.amount) || 0, m: I.alloc[p.id] || prevMonth(p.income_date), moved: !!I.alloc[p.id] };
       });
       // months: from the first month of records (or the earliest month a payment is for) to last month
-      var lastM = prevMonth(todayISO()), first = START_DATE.slice(0, 7);
+      // up to the current month: its lifting shows while it's still going on, and its incentive is due next month
+      var lastM = todayISO().slice(0, 7), first = START_DATE.slice(0, 7);
       pays.forEach(function (p) { if (p.m < first) first = p.m; });
       var months = []; for (var m = lastM; m >= first; m = prevMonth(m + "-01")) months.push(m);
       var lift = (I.lift[cur] || {}), fmtC = function (n) { return Math.abs(n - Math.round(n)) < 0.05 ? num.format(Math.round(n)) : n.toFixed(1); };
@@ -6219,11 +6221,12 @@
       var rows = months.map(function (m) {
         var L = lift[m], c = L ? L.cases : 0, got = pays.filter(function (p) { return p.m === m; }), amt = got.reduce(function (a, p) { return a + p.amt; }, 0);
         var before = m < START_DATE.slice(0, 7);
-        var st = amt ? '<span class="inc-chip ok">Paid</span>' : before ? '<span class="inc-chip mute">Before records</span>' : c ? '<span class="inc-chip no">Not paid</span>' : '<span class="inc-chip mute">No lifting</span>';
-        if (!amt && c && !before) unpaid++;
+        var open = m === lastM && !amt;   // this month: payment isn't due yet
+        var st = amt ? '<span class="inc-chip ok">Paid</span>' : before ? '<span class="inc-chip mute">Before records</span>' : open ? '<span class="inc-chip wait">Due next month</span>' : c ? '<span class="inc-chip no">Not paid</span>' : '<span class="inc-chip mute">No lifting</span>';
+        if (!amt && c && !before && !open) unpaid++;
         totP += amt; if (amt && c) { totC += c; totPc += amt; }
         if (!before) { totB += L ? L.bottles : 0; totCs += c; }
-        return "<tr" + (!amt && c && !before ? ' class="inc-due"' : "") + '><td class="inc-m1">' + incMon(m) + '</td><td class="num">' + (before ? "–" : num.format(L ? L.bottles : 0)) + '</td><td class="num">' + (before ? "–" : c ? fmtC(c) : "0") +
+        return "<tr" + (!amt && c && !before && !open ? ' class="inc-due"' : "") + '><td class="inc-m1">' + incMon(m) + '</td><td class="num">' + (before ? "–" : num.format(L ? L.bottles : 0)) + '</td><td class="num">' + (before ? "–" : c ? fmtC(c) : "0") +
           (L && L.noSize ? ' <span class="warn-t" title="Bottles without a case size">+' + num.format(L.noSize) + " btl</span>" : "") +
           '</td><td class="num strong">' + (amt ? inr.format(amt) : "–") + '</td><td class="num">' + (amt && c ? inr2.format(amt / c) : "–") + '</td><td class="ctr">' +
           (got.length ? got.map(function (p) { return fmtDate(p.d); }).join(", ") : "–") + '</td><td class="ctr">' + st + "</td></tr>";
