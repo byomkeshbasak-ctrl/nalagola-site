@@ -3405,8 +3405,8 @@
 
   // ---------- Performance tracker ----------
   // Revenue is a column per period with average daily sales as a line on its own scale (the two differ ~30×).
-  // Profit is a stacked area: shop net profit (gross profit + other income − expenses) under bar counter net profit
-  // (selling − cost of goods given to the bar), so the top edge is total profit. Day view shows the month running
+  // Profit is a stacked area: shop net profit (gross profit + other income − expenses, rent left out) under bar counter net profit
+  // (selling − cost of goods given to the bar, plus rent for the month), so the top edge is total profit. Day view shows the month running
   // up (cumulative), which reads better than spiky single days.
   state.perfMode = "month";
   function perfData() {
@@ -3415,15 +3415,19 @@
     var key = state.perfMode === "month" ? function (d) { return d.slice(0, 7); } : function (d) { return d; };
     var inScope = state.perfMode === "month" ? function () { return true; } : function (d) { return d.slice(0, 7) === state.month; };
     state.allReports.forEach(function (r) { if (!inScope(r.report_date)) return; var x = b(key(r.report_date)); x.sales += Number(r.sales_value); x.gp += Number(r.gross_profit); x.days++; });
-    state.allIncome.forEach(function (r) { if (inScope(r.income_date)) b(key(r.income_date)).inc += Number(r.amount); });
+    // rent is bar counter profit for the month it's for (as in the Month by month table), not shop other income
+    state.allIncome.forEach(function (r) { if (!isRent(r) && inScope(r.income_date)) b(key(r.income_date)).inc += Number(r.amount); });
     state.allExp.forEach(function (r) { if (inScope(r.expense_date)) b(key(r.expense_date)).exp += Number(r.amount); });
     (state.bk.goods || []).forEach(function (g) { if (inScope(g.goods_date)) b(key(g.goods_date)).bar += Number(g.qty) * (Number(g.sell_price) - Number(g.cost_price)); });
     var keys = [];
     if (state.perfMode === "month") {
       for (var k = START_DATE.slice(0, 7); k <= t.slice(0, 7); ) { keys.push(k); var y = +k.slice(0, 4), mo = +k.slice(5, 7) + 1; if (mo > 12) { mo = 1; y++; } k = y + "-" + String(mo).padStart(2, "0"); }
+      state.allIncome.forEach(function (r) { if (isRent(r) && keys.indexOf(rentMonth(r)) >= 0) b(rentMonth(r)).bar += Number(r.amount); });
     } else {
       var r = monthRange(state.month), last = r[1] < t ? r[1] : t;
       for (var d = r[0]; d <= last; d = addDays(d, 1)) keys.push(d);
+      // the month's rent is added on its last day, so the running total ends at the month's full bar profit
+      var rnt = barRentFor(state.month); if (rnt && keys.length) b(keys[keys.length - 1]).bar += rnt;
     }
     var cumS = 0, cumB = 0, cumSales = 0, cumDays = 0;
     return keys.map(function (k) {
