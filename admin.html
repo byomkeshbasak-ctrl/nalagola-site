@@ -6351,7 +6351,14 @@
     });
     var missing = state.items.filter(function (i) { return i.cost_price == null; }).length;
     var stTot = Object.keys(state.itemStock || {}).reduce(function (t, k) { return t + state.itemStock[k]; }, 0);
-    $("items-title").textContent = state.items.length + " items" + (state.itemStockDate ? " · " + num.format(stTot) + " bottles in stock" : "") + (missing ? " · " + missing + " without cost" : "");
+    // stock value at cost and at MRP, from the latest closing stock
+    var stk0 = state.itemStock || {}, costV = 0, mrpV = 0, noCostB = 0;
+    state.items.forEach(function (i) {
+      var q0 = stk0[normKey(i.item_name) + "|" + Number(i.mrp)] || 0; if (!q0) return;
+      mrpV += q0 * Number(i.mrp); if (i.cost_price != null) costV += q0 * Number(i.cost_price); else noCostB += q0;
+    });
+    $("items-title").textContent = state.items.length + " items" + (state.itemStockDate ? " · " + num.format(stTot) + " bottles in stock · Cost " + inr.format(costV) + " · MRP " + inr.format(mrpV) : "") + (missing ? " · " + missing + " without cost" : "");
+    $("items-title").title = state.itemStockDate ? "Closing stock on " + fmtDate(state.itemStockDate) + (noCostB ? ". " + num.format(noCostB) + " bottles have no cost price and aren't in the cost total." : "") : "";
     var tbl = $("items-table");
     if (!rows.length) { tbl.innerHTML = '<tr><td class="empty">' + (state.items.length ? "No items match." : "No items yet. Upload a cost sheet or a stock report.") + "</td></tr>"; return; }
     var sd = state.itemStockDate, stk = state.itemStock || {};
