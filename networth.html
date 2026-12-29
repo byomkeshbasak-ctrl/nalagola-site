@@ -1960,6 +1960,7 @@
   var isPersonal = function (k) { return /^p_/.test(k || ""); };
   function acctName(k) {
     if (SHOP[k]) return SHOP[k];
+    if (/^p_loan_/.test(k || "")) { var ln = (oth.items || []).find(function (i) { return (i.details || {}).loan_code === k; }); return ln ? (ln.kind === "loan_taken" ? "Loan from " : "Loan to ") + ln.name : "Loan"; }
     if (/^p_brk_/.test(k || "")) { var b = (oth.items || []).find(function (i) { return i.kind === "trading" && brkCode(i) === k; }); return (b ? b.name : k.slice(6).replace(/_/g, " ")) + " trading account"; }
     var a = state.accounts.find(function (x) { return x.code === k; });
     return a ? a.name : k === "bevco" ? "Bevco wallet" : k;
@@ -6335,7 +6336,7 @@
       var t = typ === "date" ? "date" : typ === "text" ? "text" : "number";
       return "<label>" + lab + ' <input type="' + t + '" ' + nm + (t === "number" ? ' step="any" inputmode="decimal"' : "") + (typeof fd[3] === "string" && typ === "text" ? ' placeholder="' + esc(fd[3]) + '"' : "") +
         ' value="' + esc(val) + '"' + (key === "name" ? " required" : "") + "></label>";
-    }).join("") + '<label style="grid-column: 1 / -1">Notes (optional) <input type="text" data-f="notes" value="' + esc(item ? item.notes || "" : "") + '"></label>' +
+    }).join("") + (tab === "loans" ? loanAcctField(item, lk) : "") + '<label style="grid-column: 1 / -1">Notes (optional) <input type="text" data-f="notes" value="' + esc(item ? item.notes || "" : "") + '"></label>' +
       '<div class="actions"><button class="primary" type="submit">Save</button><button class="ghost" type="button" data-itemcancel="' + tab + '">Cancel</button></div>';
     f.hidden = false; f.scrollIntoView({ behavior: "smooth", block: "center" });
     var first = f.querySelector("input, select"); if (first) first.focus();
@@ -6347,6 +6348,19 @@
     if (ed) { var it = oth.items.find(function (x) { return x.id === ed; }); if (it) openItemForm(tabOfKind(it.kind), it); return; }
     var dl = e.target.getAttribute("data-itemdel"); if (dl) delItem(dl);
   });
+  // A new loan can also be booked as a transfer with one of your bank accounts: money lent goes out of the bank,
+  // money borrowed comes into it. The other side is the loan itself (code p_loan_…), so bank balances stay right.
+  function loanAcctField(item, lk) {
+    var owe = lk === "loan_taken", d = item ? item.details || {} : {};
+    if (d.transfer_id) {
+      var t = state.transfers.find(function (x) { return x.id === d.transfer_id; });
+      return '<div class="hint" style="grid-column: 1 / -1">Booked as a transfer' + (t ? " of " + inr.format(t.amount) + (owe ? " into " + acctName(t.to_account) : " from " + acctName(t.from_account)) + " on " + fmtDate(t.transfer_date) : "") + ". Change it on the Banks tab if needed.</div>";
+    }
+    var banks = state.accounts.filter(function (a) { return !/^p_brk_/.test(a.code); });
+    return '<label id="ln-acct-l">' + (owe ? "Received into" : "Paid from") + ' <select id="ln-acct"><option value="">Don\'t record a transfer</option>' +
+      banks.map(function (a) { return '<option value="' + esc(a.code) + '">' + esc(a.name) + "</option>"; }).join("") + "</select></label>";
+  }
+  var loanCode = function (id) { return "p_loan_" + String(id).replace(/[^a-z0-9]/gi, "").toLowerCase().slice(0, 12); };
   // Switching between money lent and money owed relabels the loan form
   document.addEventListener("change", function (e) {
     if (e.target.dataset.f !== "kind" || !e.target.closest("#loans-form")) return;
@@ -6355,6 +6369,7 @@
     var nm = f.querySelector('[data-f="name"]'), st = f.querySelector('[data-f="start"]');
     if (nm) nm.parentNode.firstChild.textContent = (owe ? "Borrowed from" : "Lent to") + " ";
     if (st) st.parentNode.firstChild.textContent = (owe ? "Taken on" : "Given on") + " ";
+    var la = $("ln-acct-l"); if (la) la.firstChild.textContent = (owe ? "Received into" : "Paid from") + " ";
   });
   function tabOfKind(k) { return ITEM_TABS.find(function (t) { return ITEM_CFG[t].kinds.indexOf(k) >= 0; }); }
   document.addEventListener("submit", async function (e) {
@@ -6381,15 +6396,36 @@
     btn.disabled = false;
     if (r.error) { toast("Couldn't save: " + r.error.message); return; }
     if (old) Object.assign(old, r.data); else oth.items.push(r.data);
+    var lnBank = tab === "loans" && !(r.data.details || {}).transfer_id && $("ln-acct") ? $("ln-acct").value : "";
     f.hidden = true; oth.editing[tab] = null; toast("Saved");
+    if (lnBank) {
+      var it = r.data, code = loanCode(it.id), amt = Number(it.invested || it.value) || 0, owe = it.kind === "loan_taken";
+      if (amt > 0) {
+        var tp = { transfer_date: it.details.start || it.as_of || todayISO(), from_account: owe ? code : lnBank, to_account: owe ? lnBank : code, amount: amt, note: it.institution || null };
+        var tr = await sb.from("account_transfers").insert(tp).select().single();
+        if (tr.error) toast("Loan saved, but the transfer wasn't: " + tr.error.message);
+        else {
+          var det = Object.assign({}, it.details, { transfer_id: tr.data.id, loan_code: code });
+          await sb.from("nw_items").update({ details: det }).eq("id", it.id); it.details = det;
+          toast("Saved, and " + inr.format(amt) + (owe ? " added to " : " taken from ") + acctName(lnBank));
+          await load(); return;
+        }
+      }
+    }
     renderItems(tab); renderNetWorth();
   });
   async function delItem(id) {
     var it = oth.items.find(function (x) { return x.id === id; }); if (!it) return;
     if (!confirm("Delete " + it.name + "?")) return;
+    var tid = (it.details || {}).transfer_id;
+    if (tid && confirm("Also delete the bank transfer that was booked with it?")) {
+      var rt = await sb.from("account_transfers").delete().eq("id", tid);
+      if (rt.error) toast("Couldn't delete the transfer: " + rt.error.message);
+    }
     var r = await sb.from("nw_items").delete().eq("id", id);
     if (r.error) { toast("Couldn't delete: " + r.error.message); return; }
     oth.items = oth.items.filter(function (x) { return x.id !== id; }); toast("Deleted");
+    if (tid) { await load(); return; }
     renderItems(tabOfKind(it.kind)); renderNetWorth();
   }
 
