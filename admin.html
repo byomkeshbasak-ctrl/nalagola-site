@@ -241,11 +241,9 @@
   .search { width: 200px; padding: 7px 10px; font-size: 0.85rem; }
   .table-wrap { overflow-x: auto; }
   .table-wrap.tall { max-height: 520px; overflow-y: auto; }
-  /* Items & costs: the items list grows to the height of the Cases ordered card beside it, scrolling inside */
-  #pane-items .panel { align-items: stretch; }
-  #pane-items .panel > .card:last-child { display: flex; flex-direction: column; }
-  #pane-items .panel > .card:last-child > .table-wrap.tall { flex: 1 1 0; max-height: none; min-height: 520px; }
-  @media (max-width: 960px) { #pane-items .panel > .card:last-child > .table-wrap.tall { flex: none; max-height: 520px; } }
+  /* Items & costs: the items card takes the full width, with a taller list */
+  #pane-items .panel { grid-template-columns: minmax(0, 1fr); }
+  #pane-items .panel > .card > .table-wrap.tall { max-height: 72vh; min-height: 520px; }
   .co-pick { display: grid; gap: 6px; margin-bottom: 14px; font-size: 0.8rem; color: var(--muted); }
   .co-pick select { width: 100%; color: var(--text, inherit); font-size: 0.95rem; }
   .co-total { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); margin-bottom: 12px; }
@@ -1184,16 +1182,6 @@
     <!-- ===== Items & costs ===== -->
     <section id="pane-items" role="tabpanel" hidden>
       <div class="panel">
-        <div class="card">
-          <h2 id="co-title">Cases ordered</h2>
-          <label class="co-pick">Month
-            <select id="co-month"></select>
-          </label>
-          <label class="co-pick">Company
-            <select id="co-company"></select>
-          </label>
-          <div id="co-body"><div class="empty">Loading…</div></div>
-        </div>
         <div class="card">
           <div id="cost-preview" class="preview" hidden></div>
           <div class="list-head">
@@ -6115,6 +6103,7 @@
     return out;
   }
   async function loadOrders() {
+    if (!$("co-body")) return;   // Cases ordered card removed; item-wise lifting is in Distributor incentives
     if (!state.co.mon) state.co.mon = state.month;
     var ms = coMonths(); if (ms.indexOf(state.co.mon) < 0) ms.unshift(state.co.mon);
     $("co-month").innerHTML = ms.map(function (m) { return '<option value="' + m + '"' + (m === state.co.mon ? " selected" : "") + ">" + new Date(m + "-01T00:00:00").toLocaleDateString("en-IN", { month: "long", year: "numeric" }) + "</option>"; }).join("");
@@ -6339,11 +6328,13 @@
     }; });
   }
   $("inc-company").addEventListener("change", function () { state.inc.company = this.value; try { localStorage.setItem("inc-company", this.value); } catch (x) {} renderIncentives(); });
+  if ($("co-month")) {
   $("co-month").addEventListener("change", function () { state.co.mon = this.value; loadOrders(); });
   $("co-company").addEventListener("change", function () {
     state.co.company = this.value; try { localStorage.setItem("co-company", this.value); } catch (x) {}
     renderOrders();
   });
+  }
 
   // ---------- Items table ----------
   function renderItems() {
