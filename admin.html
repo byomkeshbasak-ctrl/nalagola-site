@@ -1492,7 +1492,7 @@
           <h2 id="bch-title">Revenue and net profit</h2>
           <div class="seg" id="bch-mode" role="group" aria-label="Chart period"><button type="button" data-mode="month" aria-pressed="true">Month on month</button><button type="button" data-mode="day" aria-pressed="false">Day by day</button></div>
         </div>
-        <p class="ux-sub" data-ux>Gold is revenue from goods at selling price. Green is net profit (selling price minus cost). Anything under the zero line is a loss.</p>
+        <p class="ux-sub" data-ux>Gold is revenue: goods at selling price, plus the rent for that month. Green is net profit (selling price minus cost, plus rent). From Nov 2026 the counter is rented out, so the month view shows the rent. Anything under the zero line is a loss.</p>
         <div class="perf-chart" id="bch-chart" aria-labelledby="bch-title"></div>
         <div class="perf-key"><span><i class="ln" style="background:var(--gold)"></i>Revenue (goods at selling price)</span><span><i class="ln" style="background:#7fcf9a"></i>Net profit (selling − cost)</span></div>
       </div>
@@ -1671,7 +1671,8 @@
         { name: "source", label: "From (distributor or buyer, optional)", type: "sourcepick" },
         { name: "received_into", label: "Paid into", type: "select", def: "bank",
           options: [{ v: "bank", l: "Bank account (adds to bank balance)" }, { v: "cash_credit", l: "SBI cash credit (reduces amount used)" }, { v: "shop", l: "Shop (cash at the counter, counted in the daily ledger)" }] },
-        { name: "description", label: "Note (optional), e.g. scheme or invoice no.", type: "text" }
+        { name: "description", label: "Note (optional), e.g. scheme or invoice no.", type: "text" },
+        { name: "for_month", label: "Rent only: bar counter month it's for (blank = the month before)", type: "month" }
       ],
       cols: [
         { key: "income_date", label: "Date", date: true },
@@ -2781,8 +2782,10 @@
     $("bar-rep").textContent = inr.format(c.repNow);
     $("bar-rep-s").textContent = "As of " + fmtDate(c.rows.length ? c.rows[c.rows.length - 1].date : START_DATE);
     $("bar-owe").textContent = inr.format(owe); $("bar-owe-s").textContent = "Across all vendors";
-    $("bar-margin").textContent = inr.format(gSell - gCost); $("bar-margin").className = "v " + (gSell - gCost >= 0 ? "pos" : "neg");
-    $("bar-margin-s").textContent = gSell ? (100 * (gSell - gCost) / gSell).toFixed(1) + "% of sales, this month" : "Selling − cost of goods, this month";
+    // The bar counter is rented out from Nov 2026: its profit is the rent for the month (paid the month after), plus any goods margin
+    var rent = barRentFor(state.month), bp = gSell - gCost + rent;
+    $("bar-margin").textContent = inr.format(bp); $("bar-margin").className = "v " + (bp >= 0 ? "pos" : "neg");
+    $("bar-margin-s").textContent = rent ? "Rent for this month " + inr.format(rent) + (gSell ? " + goods " + inr.format(gSell - gCost) : "") : gSell ? (100 * (gSell - gCost) / gSell).toFixed(1) + "% of sales, this month" : "Rent or goods margin, this month";
     renderBarChart();
 
     // Representative table: this month's days, newest first
@@ -2881,9 +2884,17 @@
 
   // Bar counter revenue (goods given to the rep at selling price) and net profit (selling − cost), as lines
   state.bk.chartMode = "month";
+  // Rent received (Other income) is the bar counter's income for the month it pays for: the month before it came in, unless set on the entry
+  var isRent = function (x) { return x.category === "Rent received"; };
+  var rentMonth = function (x) { if (x.for_month) return x.for_month; var d = new Date(x.income_date.slice(0, 7) + "-01T00:00:00"); d.setMonth(d.getMonth() - 1); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); };
+  function barRentFor(m) { return (state.allIncome || []).filter(function (x) { return isRent(x) && rentMonth(x) === m; }).reduce(function (a, x) { return a + Number(x.amount || 0); }, 0); }
   function renderBarChart() {
     var day = state.bk.chartMode === "day", m = {}, t = todayISO();
     var key = day ? function (d) { return d; } : function (d) { return d.slice(0, 7); };
+    if (!day) (state.allIncome || []).forEach(function (x) {
+      if (!isRent(x)) return; var rm = rentMonth(x); if (rm < START_DATE.slice(0, 7)) return;
+      var y = m[rm] || (m[rm] = { rev: 0, pro: 0 }); y.rev += Number(x.amount || 0); y.pro += Number(x.amount || 0);
+    });
     (state.bk.goods || []).forEach(function (g) {
       if (g.goods_date < START_DATE || (day && g.goods_date.slice(0, 7) !== state.month)) return;
       var x = m[key(g.goods_date)] || (m[key(g.goods_date)] = { rev: 0, pro: 0 });
@@ -6740,6 +6751,7 @@
       if (fd.type === "sourcepick") { payload[fd.name] = pickedSource($("f-" + fd.name).closest(".src-pick")); return; }
       var v = $("f-" + fd.name).value;
       payload[fd.name] = fd.type === "number" ? (v === "" ? 0 : Number(v)) : String(v).trim();
+      if (fd.type === "month" && !payload[fd.name]) payload[fd.name] = null;
     });
     if (!(payload.amount > 0)) { toast("Enter an amount above zero."); return; }
     var btn = e.target.querySelector(".primary"); btn.disabled = true;
