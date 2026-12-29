@@ -1676,6 +1676,7 @@
             <div class="s" id="cc-total-s">Counted as a liability in net worth</div>
           </div>
           <div class="spacer"></div>
+          <button class="ghost" id="cc-tx-open" type="button">Add transaction</button>
           <button class="ghost" id="cc-up-open" type="button">Upload statement</button>
           <button class="ghost" id="cc-pay-open" type="button">Pay card bill</button>
           <button class="ghost" id="cc-add-open" type="button">Add card</button>
@@ -1703,6 +1704,18 @@
           <label>Note (optional) <input type="text" id="cp-note" autocomplete="off"></label>
           <div class="hint">A bill payment comes off the bank account and clears the card due. It isn't an expense, because the spends are already counted.</div>
           <div class="actions"><button class="primary" type="submit" id="cp-save">Save payment</button><button class="ghost" type="button" id="cp-cancel">Cancel</button></div>
+        </form>
+
+        <form class="form" id="cc-tx-form" hidden>
+          <h3>Add a card transaction</h3>
+          <label>Date <input type="date" id="ctx-date" required></label>
+          <label>Card <select id="ctx-card"></select></label>
+          <label>Type <select id="ctx-type"><option value="spend">Spend</option><option value="refund">Refund / cashback</option></select></label>
+          <label>Category <select id="ctx-cat"></select></label>
+          <label>Amount (₹) <input type="number" id="ctx-amt" step="0.01" min="0.01" inputmode="decimal" required></label>
+          <label>Note (optional) <input type="text" id="ctx-note" autocomplete="off" placeholder="e.g. Amazon order"></label>
+          <div class="hint">A spend adds to the card's dues and counts as an expense in its category; a refund takes it off both. To record paying the card bill, use Pay card bill.</div>
+          <div class="actions"><button class="primary" type="submit" id="ctx-save">Save transaction</button><button class="ghost" type="button" id="ctx-cancel">Cancel</button></div>
         </form>
 
         <form class="form" id="cc-up-form" hidden>
@@ -6910,7 +6923,7 @@
         cols: [{ g: "spend", l: "Spends" }, { g: "pay", l: "Payments & refunds" }], inL: "Spent", outL: "Paid", balL: "Due", inline: true });
     }).join("");
     var cardOpts = state.cards.map(function (c) { return '<option value="' + esc(c.code) + '">' + esc(cardName(c.code)) + "</option>"; }).join("");
-    ["cp-card", "cu-card"].forEach(function (id) { var v = $(id).value; $(id).innerHTML = cardOpts; if (v) $(id).value = v; });
+    ["cp-card", "cu-card", "ctx-card"].forEach(function (id) { var v = $(id).value; $(id).innerHTML = cardOpts; if (v) $(id).value = v; });
     var bv = $("cp-from").value;
     $("cp-from").innerHTML = state.accounts.map(function (a) { return '<option value="' + esc(a.code) + '">' + esc(a.name) + "</option>"; }).join("");
     if (bv) $("cp-from").value = bv;
@@ -6950,7 +6963,7 @@
     if (u) { if (!confirm("Unlock this entry? You'll be able to change its type and category. It locks again once you change it.")) return; cc.unlocked[u] = 1; renderCards(); }
     else if (l) { delete cc.unlocked[l]; renderCards(); }
   });
-  function hideCardForms(except) { ["cc-add-form", "cc-pay-form", "cc-up-form"].forEach(function (id) { if (id !== except) $(id).hidden = true; }); }
+  function hideCardForms(except) { ["cc-add-form", "cc-pay-form", "cc-up-form", "cc-tx-form"].forEach(function (id) { if (id !== except) $(id).hidden = true; }); }
 
   // Add or edit a card
   function openCard(c) {
@@ -7371,6 +7384,29 @@
       if (e.target.getAttribute("data-imdiscard")) { el.hidden = true; imp = null; return; }
       if (e.target.getAttribute("data-imsave")) { e.target.disabled = true; saveImport(); }
     });
+  });
+  // Add one card transaction by hand: a spend or refund on the card, saved as a household expense paid from that card
+  $("cc-tx-open").addEventListener("click", function () {
+    if (!state.cards.length) { toast(state.missing ? "Run nw_bank_cards.sql in Supabase first." : "Add a card first."); return; }
+    var f = $("cc-tx-form"); hideCardForms("cc-tx-form"); f.hidden = !f.hidden; if (f.hidden) return;
+    renderCards();
+    $("ctx-cat").innerHTML = EX_CATS.map(function (c) { return "<option>" + esc(c) + "</option>"; }).join("");
+    if (EX_CATS.indexOf("Other") >= 0) $("ctx-cat").value = "Other";
+    $("ctx-date").value = todayISO(); $("ctx-amt").value = ""; $("ctx-note").value = ""; $("ctx-type").value = "spend";
+    f.scrollIntoView({ behavior: "smooth", block: "center" }); setTimeout(function () { $("ctx-amt").focus(); }, 250);
+  });
+  $("ctx-cancel").addEventListener("click", function () { $("cc-tx-form").hidden = true; });
+  $("cc-tx-form").addEventListener("submit", async function (e) {
+    e.preventDefault();
+    var amt = Number($("ctx-amt").value), card = $("ctx-card").value;
+    if (!(amt > 0) || !card || !$("ctx-date").value) return;
+    var btn = $("ctx-save"); btn.disabled = true;
+    var r = await sb.from("household_expenses").insert({ exp_date: $("ctx-date").value, category: $("ctx-cat").value, amount: ($("ctx-type").value === "refund" ? -1 : 1) * amt, paid_from: card, note: $("ctx-note").value.trim() || null });
+    btn.disabled = false;
+    if (r.error) { toast("Couldn't save: " + r.error.message); return; }
+    $("cc-tx-form").hidden = true;
+    toast(($("ctx-type").value === "refund" ? "Refund of " : "Spend of ") + inr.format(amt) + " added to " + ((state.cards.find(function (c) { return c.code === card; }) || {}).name || card));
+    await load();
   });
   // Card statement upload
   $("cc-up-open").addEventListener("click", function () {
