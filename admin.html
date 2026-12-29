@@ -229,6 +229,11 @@
   .search { width: 200px; padding: 7px 10px; font-size: 0.85rem; }
   .table-wrap { overflow-x: auto; }
   .table-wrap.tall { max-height: 520px; overflow-y: auto; }
+  /* Items & costs: the items list grows to the height of the Cases ordered card beside it, scrolling inside */
+  #pane-items .panel { align-items: stretch; }
+  #pane-items .panel > .card:last-child { display: flex; flex-direction: column; }
+  #pane-items .panel > .card:last-child > .table-wrap.tall { flex: 1 1 0; max-height: none; min-height: 520px; }
+  @media (max-width: 960px) { #pane-items .panel > .card:last-child > .table-wrap.tall { flex: none; max-height: 520px; } }
   .co-pick { display: grid; gap: 6px; margin-bottom: 14px; font-size: 0.8rem; color: var(--muted); }
   .co-pick select { width: 100%; color: var(--text, inherit); font-size: 0.95rem; }
   .co-total { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); margin-bottom: 12px; }
