@@ -4734,13 +4734,28 @@
     var rows = invRows(); if (!rows.length) { toast("The Final invoice is empty."); return; }
     var pick = (typeof bv !== "undefined" && bv.pickup) || null, btn = this;
     btn.disabled = true;
-    // Already sent to eBevco from here (same items): that record is the order, so don't add a second one
-    var mine = ordSig({ items: rows.map(invSnap) }), ex = await sb.from("bevco_indents").select("id,items,indent_no").in("status", OPEN_INDENT);
-    var twin = (ex.data || []).find(function (o) { return ordSig(o) === mine; });
-    if (twin) { btn.disabled = false; toast("Already recorded" + (twin.indent_no ? " as " + twin.indent_no.split("/").pop() : "") + ". It waits for the stock report with StockIn."); return; }
-    var r = await sb.from("bevco_indents").insert({ pickup: pick, draft_amount: rows.reduce(function (a, x) { return a + (x.value || 0); }, 0) || null, items: rows.map(invSnap), status: "ordered", source: "manual" });
+    // Only orders marked here count as purchases. Indents sent to eBevco from this invoice (status "sent") become the
+    // order: they keep their indent number and pick-up date. Items not covered by a sent indent are saved as one more order.
+    var snaps = rows.map(invSnap), names = {}; snaps.forEach(function (x) { names[cleanName(x.name)] = 1; });
+    var ex = await sb.from("bevco_indents").select("id,items,indent_no,pickup,status").in("status", ["sent"].concat(OPEN_INDENT)).order("created_at", { ascending: false });
+    var mine = ordSig({ items: snaps });
+    var twin = (ex.data || []).find(function (o) { return o.status !== "sent" && ordSig(o) === mine; });
+    if (twin) { btn.disabled = false; toast("Already marked as ordered" + (twin.indent_no ? " (" + twin.indent_no.split("/").pop() + ")" : "") + ". It waits for the stock report with StockIn."); return; }
+    var sent = (ex.data || []).filter(function (o) { return o.status === "sent" && (o.items || []).length && (o.items || []).every(function (it) { return names[cleanName(it.name)]; }); });
+    var covered = {}, picked = [];
+    sent.forEach(function (o) {
+      if ((o.items || []).some(function (it) { return covered[cleanName(it.name)]; })) return;   // an older copy of the same items
+      (o.items || []).forEach(function (it) { covered[cleanName(it.name)] = 1; }); picked.push(o);
+    });
+    if (picked.length) {
+      var u = await sb.from("bevco_indents").update({ status: "ordered" }).in("id", picked.map(function (o) { return o.id; }));
+      if (u.error) { btn.disabled = false; toast("Couldn't mark it as ordered: " + u.error.message); return; }
+    }
+    var rest = rows.filter(function (x) { return !covered[cleanName(x.name)]; });
+    var r = rest.length ? await sb.from("bevco_indents").insert({ pickup: pick, draft_amount: rest.reduce(function (a, x) { return a + (x.value || 0); }, 0) || null, items: rest.map(invSnap), status: "ordered", source: "manual" }) : { error: null };
     btn.disabled = false;
     if (r.error) { toast("Couldn't save the order: " + r.error.message); return; }
+    if (picked.length) { toast("Marked as ordered: " + picked.map(function (o) { return (o.indent_no || "").split("/").pop() + (o.pickup ? " (pick-up " + fmtDate(o.pickup) + ")" : ""); }).join(", ") + (rest.length ? " + " + rest.length + " more item(s)" : "") + ". The day's stock report will be checked against it."); return; }
     toast("Saved as ordered" + (pick ? " (pick-up " + fmtDate(pick) + ")" : "") + ". The day's stock report will be checked against it.");
   });
   $("inv-clear").addEventListener("click", async function () {
@@ -5455,13 +5470,13 @@
       if (d.session === false) { bv.connected = false; bvShow(); }
       if (!d.ok) { $("bvo-st").textContent = name + ": " + (d.error || "eBevco didn't save the indent.") + (made.length ? " " + made.join(" ") : ""); return done(); }
       await sb.from("bevco_indents").insert({ pickup: bvDate(k) || null, draft_amount: d.draft || (dr && dr.amount) || null, indent_no: d.indent_no,
-        items: ok.map(function (x) { return invSnap(x.r); }), status: "pay_later", source: "ebevco" });
+        items: ok.map(function (x) { return invSnap(x.r); }), status: "sent", source: "ebevco" });
       made.push(name + ": " + (d.indent_no || "saved") + (d.draft || (dr && dr.amount) ? " · " + inr2.format(d.draft || dr.amount) : "") + (d.listed === false ? " (not listed on Send Indent yet, check)" : "") + ".");
       try { localStorage.removeItem("bv_draft"); } catch (e) {}
       dr = null;
     }
     bvo.rows = null;
-    $("bvo-st").innerHTML = '<strong class="bv-done">' + (made.length > 1 ? "Indents ready for payment." : "Indent ready for payment.") + "</strong> " + esc(made.join(" ") + " Pay from Send Indent on eBevco.");
+    $("bvo-st").innerHTML = '<strong class="bv-done">' + (made.length > 1 ? "Indents ready for payment." : "Indent ready for payment.") + "</strong> " + esc(made.join(" ") + " Pay from Send Indent on eBevco, then click Mark as ordered to record it as a purchase. An indent not marked as ordered isn't counted and is dropped after its pick-up date.");
     done();
   });
   function showDraft() {
@@ -5722,7 +5737,9 @@
   }
 
   // ---------- Purchase check: StockIn in the uploaded file vs what was ordered ----------
-  // Every Final invoice sent to eBevco or marked as ordered is saved as an open order (bevco_indents). When a day's stock
+  // Only a Final invoice marked as ordered is an open order (bevco_indents status ordered; older records may say pay_later or
+  // paid). An indent only sent to eBevco is "sent" and doesn't count; it's dropped ("discarded") once its pick-up date has passed.
+  // When a day's stock
   // report comes in, its StockIn is compared item by item with the orders that arrived. Any shortfall, extra or item not
   // on an order is listed; the owner either accepts the differences or uploads a corrected Excel for the same day.
   var OPEN_INDENT = ["pay_later", "ordered", "paid"];
@@ -5732,6 +5749,7 @@
   var ordBottles = function (it) { if (it.bottles != null) return Number(it.bottles); var u = Number(it.units) || 0; return it.per ? u : (Number(it.n) > 0 ? u * Number(it.n) : null); };
   var ordLabel = function (o) { return o.indent_no ? o.indent_no.split("/").pop() + (/CSDR/.test(o.indent_no) ? " (Country Spirits)" : " (FL)") : "Marked as ordered " + fmtDate(String(o.created_at).slice(0, 10)); };
   async function purchaseCheck(p) {
+    await sb.from("bevco_indents").update({ status: "discarded" }).eq("status", "sent").lt("pickup", todayISO());
     var got = {};
     p.lines.forEach(function (l) { if (l.stock_in > 0) { var k = cleanName(l.item_name); got[k] = got[k] || { name: l.item_name, b: 0 }; got[k].b += l.stock_in; } });
     // Open orders, plus any already closed against this same date (so a corrected Excel is checked again)
@@ -5882,7 +5900,7 @@
       if (r.error) { toast("Couldn't update: " + r.error.message); return; }
       delete p.recSel["i" + b.dataset.recgone]; toast("Order cancelled"); renderPending(); }; });
     pv.querySelectorAll("[data-recback]").forEach(function (b) { b.onclick = async function () {
-      var r = await sb.from("bevco_indents").update({ status: "pay_later" }).eq("id", Number(b.dataset.recback)).eq("status", "cancelled");
+      var r = await sb.from("bevco_indents").update({ status: "ordered" }).eq("id", Number(b.dataset.recback)).eq("status", "cancelled");
       if (r.error) { toast("Couldn't restore: " + r.error.message); return; }
       p.recSel = p.recSel || {}; p.recSel["i" + b.dataset.recback] = true; toast("Order restored"); renderPending(); }; });
     if ($("rec-ack")) $("rec-ack").onchange = function () { p.recAck = this.checked; $("pv-save").disabled = locked || !this.checked; };
