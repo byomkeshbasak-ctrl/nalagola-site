@@ -241,6 +241,11 @@
   .search { width: 200px; padding: 7px 10px; font-size: 0.85rem; }
   .table-wrap { overflow-x: auto; }
   .table-wrap.tall { max-height: 520px; overflow-y: auto; }
+  .items-range { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 4px 0 12px; font-size: 0.85rem; }
+  .items-range label { display: flex; align-items: center; gap: 6px; margin: 0; }
+  .items-range select, .items-range input { margin: 0; width: auto; padding: 6px 10px; }
+  #items-table tfoot td { font-weight: 700; border-top: 1px solid var(--line); position: sticky; bottom: 0; background: var(--panel); }
+  #items-table td.strong { font-weight: 600; }
   /* Items & costs: the items card takes the full width, with a taller list */
   #pane-items .panel { grid-template-columns: minmax(0, 1fr); }
   #pane-items .panel > .card > .table-wrap.tall { max-height: 72vh; min-height: 520px; }
@@ -1193,6 +1198,15 @@
               <button type="button" data-f="all" aria-pressed="true">All</button>
               <button type="button" data-f="missing" aria-pressed="false">No cost</button>
             </div>
+          </div>
+          <div class="items-range">
+            <label>Period <select id="ir-preset">
+              <option value="tm">This month</option><option value="lm">Last month</option><option value="7">Last 7 days</option>
+              <option value="30">Last 30 days</option><option value="fy">This financial year</option><option value="all">All records</option><option value="custom">Custom</option>
+            </select></label>
+            <label>From <input type="date" id="ir-from"></label>
+            <label>To <input type="date" id="ir-to"></label>
+            <span class="muted" id="ir-s"></span>
           </div>
           <form id="item-add" class="item-add ie-form" autocomplete="off" hidden>
             <div>
@@ -2218,6 +2232,37 @@
         state.itemStock = stockMap; state.itemStockDate = ld;
       }
     }
+    await loadItemRange(true);
+  }
+  // Opening, purchase (StockIn), sales (StockOut) and closing per item for the chosen period, from the daily stock reports
+  state.irange = { preset: "tm" };
+  function irDates(p) {
+    var t = todayISO(), d = new Date(t + "T00:00:00"), f = function (x) { return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0"); };
+    if (p === "tm") return [t.slice(0, 8) + "01", t];
+    if (p === "lm") { var a = new Date(d.getFullYear(), d.getMonth() - 1, 1), b = new Date(d.getFullYear(), d.getMonth(), 0); return [f(a), f(b)]; }
+    if (p === "7" || p === "30") { var c = new Date(d); c.setDate(c.getDate() - Number(p) + 1); return [f(c), t]; }
+    if (p === "fy") return [(d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1) + "-04-01", t];
+    if (p === "all") return [START_DATE, t];
+    return [state.irange.from || t.slice(0, 8) + "01", state.irange.to || t];
+  }
+  async function loadItemRange(first) {
+    var R = state.irange;
+    if (R.preset !== "custom" || !R.from) { var dd = irDates(R.preset); R.from = dd[0]; R.to = dd[1]; }
+    if ($("ir-preset")) { $("ir-preset").value = R.preset; $("ir-from").value = R.from; $("ir-to").value = R.to; }
+    $("ir-s").textContent = "Loading…";
+    var tag = R.from + "|" + R.to; R.tag = tag;
+    var r = await fetchAll(function () { return sb.from("stock_report_lines").select("report_date,item_name,mrp,opening_stock,stock_in,stock_out,closing_stock").gte("report_date", R.from).lte("report_date", R.to).order("report_date"); });
+    if (R.tag !== tag) return;
+    var mv = {}, days = {};
+    if (!r.error) (r.data || []).forEach(function (l) {
+      days[l.report_date] = 1;
+      var k = normKey(l.item_name) + "|" + Number(l.mrp), x = mv[k];
+      if (!x) x = mv[k] = { open: Number(l.opening_stock) || 0, inn: 0, out: 0, close: 0, first: l.report_date, last: l.report_date };
+      x.inn += Number(l.stock_in) || 0; x.out += Number(l.stock_out) || 0;
+      if (l.report_date >= x.last) { x.last = l.report_date; x.close = Number(l.closing_stock) || 0; }
+    });
+    R.mv = mv; var dl = Object.keys(days).sort(); R.d0 = dl[0] || null; R.d1 = dl[dl.length - 1] || null;
+    $("ir-s").textContent = r.error ? "Couldn't load: " + r.error.message : dl.length ? dl.length + " day" + (dl.length > 1 ? "s" : "") + " of reports, " + fmtDate(R.d0) + " to " + fmtDate(R.d1) : "No stock reports in this period";
     renderItems();
   }
 
@@ -6363,26 +6408,36 @@
     $("items-title").title = state.itemStockDate ? "Closing stock on " + fmtDate(state.itemStockDate) + (noCostB ? ". " + num.format(noCostB) + " bottles have no cost price and aren't in the cost total." : "") : "";
     var tbl = $("items-table");
     if (!rows.length) { tbl.innerHTML = '<tr><td class="empty">' + (state.items.length ? "No items match." : "No items yet. Upload a cost sheet or a stock report.") + "</td></tr>"; return; }
-    var sd = state.itemStockDate, stk = state.itemStock || {};
-    tbl.innerHTML = '<thead><tr><th>Item</th><th>Category</th><th class="num"' + (sd ? ' title="Closing stock in bottles on ' + fmtDate(sd) + '"' : "") + ">Stock" + (sd ? " · " + fmtDate(sd) : "") + '</th><th class="num">MRP</th><th class="num">Cost</th><th class="num">Margin</th><th></th></tr></thead><tbody>' +
-      rows.map(function (i) {
+    var mv = (state.irange || {}).mv || {}, z = '<span style="color:var(--muted)">0</span>', fq = function (v) { return v ? num.format(v) : z; };
+    var tO = 0, tI = 0, tS = 0, tC = 0;
+    var body = rows.map(function (i) {
         var m = i.cost_price == null ? null : Number(i.mrp) - Number(i.cost_price);
-        var sv = stk[normKey(i.item_name) + "|" + Number(i.mrp)];
-        return "<tr><td>" + esc(i.item_name) + "</td><td>" + esc(i.category) + '</td><td class="num">' + (sd ? (sv ? num.format(sv) : '<span style="color:var(--muted)">0</span>') : "–") + '</td><td class="num">' + inr2.format(i.mrp) + '</td><td class="num">' +
+        var x = mv[normKey(i.item_name) + "|" + Number(i.mrp)] || { open: 0, inn: 0, out: 0, close: 0 };
+        tO += x.open; tI += x.inn; tS += x.out; tC += x.close;
+        return "<tr><td>" + esc(i.item_name) + "</td><td>" + esc(i.category) + '</td><td class="num">' + fq(x.open) + '</td><td class="num">' + fq(x.inn) + '</td><td class="num">' + fq(x.out) + '</td><td class="num strong">' + fq(x.close) +
+          '</td><td class="num">' + inr2.format(i.mrp) + '</td><td class="num">' +
           (i.cost_price == null ? '<span class="tag warn">missing</span>' : inr2.format(i.cost_price)) + '</td><td class="num">' +
           (m == null ? "" : inr2.format(m) + " · " + pct(m, i.mrp)) + '</td><td class="actions"><button class="icon-btn" data-edititem="' + i.id + '">' + (state.itemEdit && state.itemEdit.id === i.id ? "Close" : "Edit") + "</button></td></tr>" +
           (state.itemEdit && state.itemEdit.id === i.id ? itemEditRow(i) : "");
-      }).join("") + "</tbody>";
+      }).join("");
+    tbl.innerHTML = '<thead><tr><th>Item</th><th>Category</th><th class="num" title="Bottles at the start of the period">Opening</th><th class="num" title="StockIn in the period">Purchase</th><th class="num" title="StockOut in the period">Sales</th><th class="num" title="Bottles at the end of the period">Closing</th><th class="num">MRP</th><th class="num">Cost</th><th class="num">Margin</th><th></th></tr></thead><tbody>' +
+      body + '</tbody><tfoot><tr><td colspan="2">Total' + (rows.length < state.items.length ? " (shown items)" : "") + '</td><td class="num">' + num.format(tO) + '</td><td class="num">' + num.format(tI) + '</td><td class="num">' + num.format(tS) + '</td><td class="num">' + num.format(tC) + "</td><td colspan=\"4\"></td></tr></tfoot>";
     if (state.itemEdit) updateItemImpact();
   }
 
+  $("ir-preset").addEventListener("change", function () { state.irange.preset = this.value; if (this.value === "custom") { state.irange.from = $("ir-from").value; state.irange.to = $("ir-to").value; } loadItemRange(); });
+  ["ir-from", "ir-to"].forEach(function (id) { $(id).addEventListener("change", function () {
+    var R = state.irange; R.preset = "custom"; R.from = $("ir-from").value; R.to = $("ir-to").value;
+    if (R.from && R.to && R.from > R.to) { toast("From is after To"); return; }
+    if (R.from && R.to) loadItemRange();
+  }); });
   // ---------- Change an item's MRP / cost (from the beginning or from a date) ----------
   var ITEM_CATS = ["Whisky", "Rum", "Vodka", "Gin", "Brandy", "Beer", "Wines", "Overseas Spirits", "Country Spirits", "Other"];
   function itemEditRow(i) {
     var ed = state.itemEdit, latest = state.allReports.reduce(function (m, r) { return r.report_date > m ? r.report_date : m; }, todayISO());
     var cats = ITEM_CATS.indexOf(i.category) < 0 ? ITEM_CATS.concat([i.category]) : ITEM_CATS;
     var hist = (state.priceChanges || []).filter(function (c) { return c.item_name === i.item_name && (Number(c.new_mrp) === Number(i.mrp) || Number(c.old_mrp) === Number(i.mrp)); });
-    return '<tr class="item-edit"><td colspan="7"><form id="ie-form" class="ie-form" autocomplete="off">' +
+    return '<tr class="item-edit"><td colspan="10"><form id="ie-form" class="ie-form" autocomplete="off">' +
       '<div class="ie-grid">' +
       '<label>MRP (₹)<input type="number" id="ie-mrp" step="0.01" min="0" inputmode="decimal" value="' + esc(i.mrp) + '" required></label>' +
       '<label>Cost price (₹)<input type="number" id="ie-cost" step="0.01" min="0" inputmode="decimal" value="' + (i.cost_price == null ? "" : esc(i.cost_price)) + '"></label>' +
