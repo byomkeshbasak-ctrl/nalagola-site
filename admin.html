@@ -2212,8 +2212,10 @@
       var ld = lr.data[0].report_date;
       var sl = await fetchAll(function () { return sb.from("stock_report_lines").select("item_name,mrp,closing_stock").eq("report_date", ld); });
       if (!sl.error) {
-        state.itemStockDate = ld;
-        (sl.data || []).forEach(function (x) { var k = normKey(x.item_name) + "|" + Number(x.mrp); state.itemStock[k] = (state.itemStock[k] || 0) + Number(x.closing_stock || 0); });
+        // built separately and swapped in, so two loads running at once can't add the stock twice
+        var stockMap = {};
+        (sl.data || []).forEach(function (x) { var k = normKey(x.item_name) + "|" + Number(x.mrp); stockMap[k] = (stockMap[k] || 0) + Number(x.closing_stock || 0); });
+        state.itemStock = stockMap; state.itemStockDate = ld;
       }
     }
     renderItems();
