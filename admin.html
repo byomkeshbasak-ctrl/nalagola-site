@@ -6233,12 +6233,14 @@
   function renderIncentives() {
     var I = state.inc, names = {}; I.pay.forEach(function (p) { names[(p.source || "").trim()] = (names[(p.source || "").trim()] || 0) + 1; });
     var tracked = {}; Object.keys(I.payers).forEach(function (n) { if (I.payers[n]) tracked[I.payers[n]] = 1; });
-    var cos = Object.keys(tracked).sort();
+    // every company from the case list; ones with no payer linked show lifting only
+    var cos = COMPANIES.map(function (c) { return c.name; }).sort(function (a, b) { return a.localeCompare(b); });
     var sel = $("inc-company");
     if (!cos.length) { sel.innerHTML = ""; $("inc-body").innerHTML = '<div class="empty">Link a payer name to a company below to start.</div>'; }
     else {
-      var cur = I.company && tracked[I.company] ? I.company : cos[0]; I.company = cur;
-      sel.innerHTML = cos.map(function (c) { return '<option value="' + esc(c) + '"' + (c === cur ? " selected" : "") + ">" + esc(c) + "</option>"; }).join("");
+      var cur = I.company && cos.indexOf(I.company) >= 0 ? I.company : (Object.keys(tracked).sort()[0] || cos[0]); I.company = cur;
+      var linked = !!tracked[cur];
+      sel.innerHTML = cos.map(function (c) { return '<option value="' + esc(c) + '"' + (c === cur ? " selected" : "") + ">" + esc(c) + (tracked[c] ? "" : " (no payer linked)") + "</option>"; }).join("");
       var payers = Object.keys(I.payers).filter(function (n) { return I.payers[n] === cur; });
       var pays = I.pay.filter(function (p) { return payers.indexOf((p.source || "").trim()) >= 0; }).map(function (p) {
         return { id: p.id, d: p.income_date, who: (p.source || "").trim(), amt: Number(p.amount) || 0, m: I.alloc[p.id] || prevMonth(p.income_date), moved: !!I.alloc[p.id] };
@@ -6262,12 +6264,13 @@
         var L = lift[m], c = L ? L.cases : 0, got = pays.filter(function (p) { return p.m === m; }), amt = got.reduce(function (a, p) { return a + p.amt; }, 0);
         var before = m < START_DATE.slice(0, 7);
         var open = m === lastM && !amt;   // this month: payment isn't due yet
-        var st = amt ? '<span class="inc-chip ok">Paid</span>' : before ? '<span class="inc-chip mute">Before records</span>' : open ? '<span class="inc-chip wait">Due next month</span>' : c ? '<span class="inc-chip no">Not paid</span>' : '<span class="inc-chip mute">No lifting</span>';
-        if (!amt && c && !before && !open) unpaid++;
+        var st = !linked ? (before ? '<span class="inc-chip mute">Before records</span>' : '<span class="inc-chip mute">Not reconciled</span>') : amt ? '<span class="inc-chip ok">Paid</span>' : before ? '<span class="inc-chip mute">Before records</span>' : open ? '<span class="inc-chip wait">Due next month</span>' : c ? '<span class="inc-chip no">Not paid</span>' : '<span class="inc-chip mute">No lifting</span>';
+        var due = linked && !amt && c && !before && !open;
+        if (due) unpaid++;
         totP += amt; if (amt && c) { totC += c; totPc += amt; }
         if (!before) { totB += L ? L.bottles : 0; totCs += c; }
         var canX = L && Object.keys(L.items).length;
-        return "<tr" + (canX ? ' class="inc-row' + (!amt && c && !before && !open ? " inc-due" : "") + (I.open === m ? " is-open" : "") + '" data-incx="' + m + '" tabindex="0" aria-expanded="' + (I.open === m) + '"' : (!amt && c && !before && !open ? ' class="inc-due"' : "")) +
+        return "<tr" + (canX ? ' class="inc-row' + (due ? " inc-due" : "") + (I.open === m ? " is-open" : "") + '" data-incx="' + m + '" tabindex="0" aria-expanded="' + (I.open === m) + '"' : (due ? ' class="inc-due"' : "")) +
           '><td class="inc-m1">' + (canX ? '<span class="inc-car">▸</span>' : "") + incMon(m) + '</td><td class="num">' + (before ? "–" : num.format(L ? L.bottles : 0)) + '</td><td class="num">' + (before ? "–" : c ? fmtC(c) : "0") +
           (L && L.noSize ? ' <span class="warn-t" title="Bottles without a case size">+' + num.format(L.noSize) + " btl</span>" : "") +
           '</td><td class="num strong">' + (amt ? inr.format(amt) : "–") + '</td><td class="num">' + (amt && c ? inr2.format(amt / c) : "–") + '</td><td class="ctr">' +
@@ -6280,7 +6283,8 @@
       var t1 = '<div class="table-wrap"><table class="inc-t inc-main"><colgroup><col style="width:11%"><col style="width:10%"><col style="width:10%"><col style="width:13%"><col style="width:10%"><col style="width:12%"><col style="width:20%"><col style="width:14%"></colgroup>' +
         '<thead><tr><th>Lifting month</th><th class="num">Bottles lifted</th><th class="num">Cases lifted</th><th class="num">Incentive received</th><th class="num">Per case</th><th class="ctr">Paid on</th><th class="ctr">For lifting month</th><th class="ctr">Status</th></tr></thead><tbody>' + rows +
         '</tbody><tfoot><tr><td>Total</td><td class="num">' + num.format(totB) + '</td><td class="num">' + fmtC(totCs) + '</td><td class="num">' + inr.format(totP) + '</td><td class="num">' + (avg ? inr2.format(avg) : "–") + "</td><td></td><td></td><td></td></tr></tfoot></table></div>";
-      var t2 = pays.length ? "" : '<div class="empty">No payments from ' + esc(cur) + " yet.</div>";
+      var t2 = !linked ? '<p class="note">No payer name is linked to ' + esc(cur) + ' yet, so only its lifting is shown. Link one under Payer names to reconcile its payments.</p>'
+        : pays.length ? "" : '<div class="empty">No payments from ' + esc(cur) + " yet.</div>";
       $("inc-body").innerHTML = head + t1 + t2;
       $("inc-body").querySelectorAll("[data-incx]").forEach(function (r) {
         var tog = function (e) { if (e.target.closest("select,button,a")) return; I.open = I.open === r.dataset.incx ? null : r.dataset.incx; renderIncentives(); };
