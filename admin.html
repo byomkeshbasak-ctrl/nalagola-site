@@ -6203,13 +6203,13 @@
         var st = amt ? '<span class="inc-ok">Paid</span>' : before ? '<span class="muted">before records</span>' : c ? '<span class="inc-no">Not paid yet</span>' : '<span class="muted">no lifting</span>';
         if (!amt && c && !before) unpaid++;
         totP += amt; if (amt && c) { totC += c; totPc += amt; }
-        return "<tr" + (!amt && c && !before ? ' class="inc-due"' : "") + "><td>" + incMon(m) + '</td><td class="num">' + (before ? "–" : c ? fmtC(c) : "0") + (L && L.noSize ? ' <span class="warn-t" title="Bottles without a case size">+' + num.format(L.noSize) + " btl</span>" : "") +
+        return "<tr" + (!amt && c && !before ? ' class="inc-due"' : "") + "><td>" + incMon(m) + '</td><td class="num">' + (before ? "–" : num.format(L ? L.bottles : 0)) + '</td><td class="num">' + (before ? "–" : c ? fmtC(c) : "0") + (L && L.noSize ? ' <span class="warn-t" title="Bottles without a case size">+' + num.format(L.noSize) + " btl</span>" : "") +
           '</td><td class="num">' + (amt ? inr.format(amt) : "–") + '</td><td class="num">' + (amt && c ? inr2.format(amt / c) : "–") + "</td><td>" +
           got.map(function (p) { return fmtDate(p.d); }).join(", ") + "</td><td>" + st + "</td></tr>";
       }).join("");
       var avg = totC ? totPc / totC : 0;
       var head = '<div class="inc-sum"><div><span>Received</span><b>' + inr.format(totP) + "</b></div><div><span>Average per case</span><b>" + (avg ? inr2.format(avg) : "–") + "</b></div><div><span>Months not paid</span><b" + (unpaid ? ' class="neg"' : "") + ">" + unpaid + "</b></div></div>";
-      var t1 = '<div class="table-wrap"><table class="inc-t"><thead><tr><th>Lifting month</th><th class="num">Cases lifted</th><th class="num">Incentive received</th><th class="num">Per case</th><th>Paid on</th><th></th></tr></thead><tbody>' + rows + "</tbody></table></div>";
+      var t1 = '<div class="table-wrap"><table class="inc-t"><thead><tr><th>Lifting month</th><th class="num">Bottles lifted</th><th class="num">Cases lifted</th><th class="num">Incentive received</th><th class="num">Per case</th><th>Paid on</th><th></th></tr></thead><tbody>' + rows + "</tbody></table></div>";
       var opts = function (sel2) { var o = [], d = new Date(); d.setMonth(d.getMonth() + 1);
         for (var i = 0; i < 18; i++) { d.setMonth(d.getMonth() - 1); var mm = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); o.push('<option value="' + mm + '"' + (mm === sel2 ? " selected" : "") + ">" + incMon(mm) + "</option>"); }
         return o.join(""); };
