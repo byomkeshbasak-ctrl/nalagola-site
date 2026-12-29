@@ -2454,9 +2454,10 @@
   // shop net profit (gross profit + other income − expenses) + bar counter profit (selling − cost).
   function monthProfit() {
     var r = monthRange(state.month);
-    var shop = sum(state.reports, "gross_profit") + sum(state.ledger.income) - sum(state.ledger.expenses);
+    // same rule as the Month by month table: rent is bar counter profit for the month it's for, not shop other income
+    var shop = sum(state.reports, "gross_profit") + sum(state.ledger.income.filter(function (x) { return !isRent(x); })) - sum(state.ledger.expenses);
     var bar = (state.bk.goods || []).filter(function (g) { return g.goods_date >= r[0] && g.goods_date <= r[1]; })
-      .reduce(function (a, g) { return a + g.qty * (g.sell_price - g.cost_price); }, 0);
+      .reduce(function (a, g) { return a + g.qty * (g.sell_price - g.cost_price); }, 0) + barRentFor(state.month);
     return { shop: shop, bar: bar, total: shop + bar };
   }
 
@@ -3358,7 +3359,7 @@
     var within = function (d) { return all ? d >= START_DATE : d >= r[0] && d <= r[1]; };
     var reps = all ? state.allReports.filter(function (x) { return within(x.report_date); }) : state.reports;
     var exps = all ? state.allExp.filter(function (x) { return within(x.expense_date); }) : state.ledger.expenses;
-    var incs = all ? state.allIncome.filter(function (x) { return within(x.income_date); }) : state.ledger.income;
+    var incs = (all ? state.allIncome.filter(function (x) { return within(x.income_date); }) : state.ledger.income).filter(function (x) { return !isRent(x); });   // rent counts under the bar counter
     var goods = (state.bk.goods || []).filter(function (g) { return within(g.goods_date); });
     var sales = sum(reps, "sales_value"), gp = sum(reps, "gross_profit"), cost = sum(reps, "cost_value");
     var inc = sum(incs), exp = sum(exps), net = gp + inc - exp, units = sum(reps, "units_sold"), missing = sum(reps, "missing_costs");
@@ -3380,12 +3381,13 @@
     $("k-net-s").textContent = inc ? "Gross profit + " + inr.format(inc) + " other income − expenses" : "Gross profit − expenses";
     $("k-net").className = "v " + (net >= 0 ? "pos" : "neg");
     // Bar counter: selling value of goods given to the bar rep minus what they cost from the vendors
-    var bSell = goods.reduce(function (a, g) { return a + g.qty * g.sell_price; }, 0), bCost = goods.reduce(function (a, g) { return a + g.qty * g.cost_price; }, 0), bar = bSell - bCost;
+    var rentB = all ? (state.allIncome || []).filter(function (x) { return isRent(x) && rentMonth(x) >= START_DATE.slice(0, 7); }).reduce(function (a, x) { return a + Number(x.amount || 0); }, 0) : barRentFor(state.month);
+    var bSell = goods.reduce(function (a, g) { return a + g.qty * g.sell_price; }, 0), bCost = goods.reduce(function (a, g) { return a + g.qty * g.cost_price; }, 0), bar = bSell - bCost + rentB;
     $("k-oi").textContent = inr.format(inc); $("k-oi").className = "v" + (inc > 0 ? " pos" : "");
     $("k-oi-s").textContent = incs.length ? incs.length + " entr" + (incs.length === 1 ? "y" : "ies") + (all && nm > 1 ? " · avg " + inr.format(inc / nm) + "/month" : "") : "None " + (all ? "recorded yet" : "this month");
     var tot = net + bar;
     $("k-tot").textContent = inr.format(tot); $("k-tot").className = "v " + (tot >= 0 ? "pos" : "neg");
-    $("k-tot-s").textContent = "Shop " + inr.format(net) + " + bar counter " + inr.format(bar) + (sales + bSell ? " · " + pct(tot, sales + bSell) + " of all sales" : "") + (all && nm > 1 ? " · avg " + inr.format(tot / nm) + "/month" : "");
+    $("k-tot-s").textContent = "Shop " + inr.format(net) + " + bar counter " + inr.format(bar) + (rentB ? " (incl. rent " + inr.format(rentB) + ")" : "") + (sales + bSell ? " · " + pct(tot, sales + bSell) + " of all sales" : "") + (all && nm > 1 ? " · avg " + inr.format(tot / nm) + "/month" : "");
     // Purchases: what the stock received cost (Stock In × cost price, from the daily Excel)
     var buy = sum(reps, "stock_in_cost"), buyUnits = sum(reps, "units_in");
     var buyDays = reps.filter(function (x) { return Number(x.units_in || 0) > 0; }).length;
