@@ -6086,8 +6086,9 @@
       totals[x.co] += x.cases;
     });
     var fmtC = function (n) { return Math.abs(n - Math.round(n)) < 0.005 ? num.format(Math.round(n)) : n.toFixed(1); };
-    var cur = state.co.company && totals[state.co.company] != null ? state.co.company : COMPANIES[0].name;
-    sel.innerHTML = COMPANIES.map(function (c) { return '<option value="' + esc(c.name) + '"' + (c.name === cur ? " selected" : "") + ">" + esc(c.name) + " · " + fmtC(totals[c.name]) + " cases</option>"; }).join("");
+    var byName = COMPANIES.slice().sort(function (x, y) { return x.name.localeCompare(y.name); });
+    var cur = state.co.company && totals[state.co.company] != null ? state.co.company : byName[0].name;
+    sel.innerHTML = byName.map(function (c) { return '<option value="' + esc(c.name) + '"' + (c.name === cur ? " selected" : "") + ">" + esc(c.name) + " · " + fmtC(totals[c.name]) + " cases</option>"; }).join("");
     var co = COMPANIES.filter(function (c) { return c.name === cur; })[0];
     var list = Object.keys(rows).map(function (k) { return rows[k]; }).filter(function (x) { return x.co === cur; });
     var bottles = list.reduce(function (a, x) { return a + x.bottles; }, 0);
