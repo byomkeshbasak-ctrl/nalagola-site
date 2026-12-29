@@ -315,6 +315,26 @@
   .gold-chart .ct-chart-h h3 { margin: 0; font-size: 0.95rem; }
   .gold-chart .ct-key { margin-left: auto; }
   .gold-chart .ct-key i { display: inline-block; width: 14px; height: 2px; margin-left: 8px; }
+  #biz-chart { width: 100%; }
+  .bc-wrap { position: relative; }
+  .bc-wrap svg { width: 100%; height: auto; display: block; }
+  .bc-ax { font-size: 11px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+  .bc-last rect { fill: var(--gold); }
+  .bc-last text { font-size: 11px; font-weight: 700; fill: #1b1814; font-variant-numeric: tabular-nums; }
+  .bc-vl { stroke: var(--muted); stroke-opacity: .5; stroke-dasharray: 3 3; }
+  .bc-dv { fill: var(--gold); stroke: var(--card, #1d1b19); stroke-width: 2; }
+  .bc-ds { fill: var(--muted); }
+  .bc-hit { cursor: crosshair; }
+  .bc-tip { position: absolute; pointer-events: none; min-width: 210px; background: rgba(24, 22, 20, 0.96); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, .45); font-size: 0.78rem; z-index: 5; }
+  .bc-tip .d { color: var(--muted); font-size: 0.72rem; }
+  .bc-tip .v { font-size: 1.15rem; font-weight: 700; color: var(--gold); margin: 2px 0; font-variant-numeric: tabular-nums; }
+  .bc-tip .c { font-size: 0.75rem; margin-bottom: 6px; font-variant-numeric: tabular-nums; }
+  .bc-tip .c.pos { color: var(--green); } .bc-tip .c.neg { color: var(--red); }
+  .bc-tip .c span { color: var(--muted); }
+  .bc-tip .r { display: flex; align-items: center; gap: 6px; color: var(--muted); padding: 2px 0; border-top: 1px solid rgba(255, 255, 255, .04); }
+  .bc-tip .r b { margin-left: auto; color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .bc-tip .sw { width: 7px; height: 7px; border-radius: 2px; background: var(--line); flex: none; }
+  .bc-tip .sw.st { background: var(--muted); }
   .ct-key { font-size: 0.74rem; color: var(--muted); display: flex; align-items: center; gap: 6px; }
   .ct-key i { display: inline-block; width: 12px; height: 2px; margin-left: 8px; }
   .ct-bars { display: grid; gap: 8px; }
@@ -368,7 +388,7 @@
   .ct-detgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px 22px; padding: 4px 0 12px; font-size: 0.82rem; }
   .ct-detgrid > div > span:first-child { display: block; color: var(--muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 2px; }
   .ct-detgrid em { font-style: normal; }
-  .ct-chart { padding: 4px 0 14px; max-width: 900px; }
+  .ct-chart[data-sym] { padding: 4px 0 14px; max-width: 900px; }
   .ct-chart-head { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 0.72rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 4px; }
   .ct-chart-head .ct-dim { text-transform: none; letter-spacing: 0; }
   .ct-chart-msg { font-size: 0.8rem; color: var(--muted); padding: 10px 0; }
@@ -5936,6 +5956,7 @@
     if (TABS.indexOf(t) < 0) t = "dash";
     TABS.forEach(function (x) { $("pane-" + x).hidden = x !== t; });
     if (t === "copy") loadCopy();
+    if (t === "business" && typeof biz !== "undefined" && biz && biz.list.length) renderBizChart();   // drawn at the visible width
     document.querySelectorAll("#tabs .tab").forEach(function (b) { b.setAttribute("aria-selected", b.dataset.tab === t ? "true" : "false"); if (b.dataset.tab === t) b.scrollIntoView({ block: "nearest", inline: "nearest" }); });
     if (push && location.hash !== "#" + t) history.replaceState(null, "", t === "dash" ? location.pathname : "#" + t);
     window.scrollTo(0, 0);
@@ -6361,7 +6382,9 @@
 
   // ---------- Business capital (saved by the shop accounts page) ----------
   // ---------- Business capital chart: one point per day the shop accounts were opened ----------
+  // Drawn at the box's real pixel width (redrawn on resize) so it always fills the card. Hover shows that day's figures.
   var bizRange = 91;
+  var bizLakh = function (v) { var a = Math.abs(v), sg = v < 0 ? "−" : ""; return a >= 1e7 ? sg + "₹" + (a / 1e7).toFixed(2) + " Cr" : sg + "₹" + (a / 1e5).toFixed(a >= 1e6 ? 1 : 2) + " L"; };
   function renderBizChart() {
     var w = $("biz-chart-w"), box = $("biz-chart"); if (!w || !box) return;
     var part = function (r, k) { var p = (r.parts || []).find(function (x) { return x.k === k; }); return p ? Number(p.a) : null; };
@@ -6369,36 +6392,58 @@
     // a lone early snapshot (taken while the opening balances were still being set up) is left out: the line starts after any gap of over 2 weeks
     for (var gi = pts.length - 1; gi > 0; gi--) if (Date.parse(pts[gi].d) - Date.parse(pts[gi - 1].d) > 14 * 864e5) { pts = pts.slice(gi); break; }
     if (bizRange) { var cd = new Date(todayISO() + "T00:00:00"); cd.setDate(cd.getDate() - bizRange); var cut = cd.getFullYear() + "-" + String(cd.getMonth() + 1).padStart(2, "0") + "-" + String(cd.getDate()).padStart(2, "0"); pts = pts.filter(function (p) { return p.d >= cut; }); }
-    if (pts.length < 2) { w.hidden = biz.list.length < 2; box.innerHTML = '<p class="mf-note">Not enough days in this period yet.</p>'; $("biz-chart-s").textContent = ""; return; }
+    if (biz.list.length < 2) { w.hidden = true; return; }
     w.hidden = false;
-    var W = 1100, H = 280, L = 78, R = 16, T = 16, B = 30, n = pts.length;
+    if (pts.length < 2) { box.innerHTML = '<p class="mf-note">Not enough days in this period yet.</p>'; $("biz-chart-s").textContent = ""; return; }
+    var W = Math.max(320, Math.round(box.clientWidth || 1000)), H = W < 640 ? 240 : 300, L = 64, R = 18, T = 18, B = 30, n = pts.length;
     var t0 = Date.parse(pts[0].d), t1 = Date.parse(pts[n - 1].d), span = Math.max(1, t1 - t0);
     var vals = []; pts.forEach(function (p) { vals.push(p.v); if (p.st != null) vals.push(p.st); });
-    var mx = Math.max.apply(null, vals), mn = Math.min.apply(null, vals), pad = (mx - mn) * 0.08 || Math.abs(mx) * 0.05 || 1; mx += pad; mn = mn >= 0 ? Math.max(0, mn - pad) : mn - pad;
+    var mx = Math.max.apply(null, vals), mn = Math.min.apply(null, vals), pad = (mx - mn) * 0.1 || Math.abs(mx) * 0.05 || 1; mx += pad; mn = mn >= 0 ? Math.max(0, mn - pad) : mn - pad;
     var X = function (p) { return L + (W - L - R) * (Date.parse(p.d) - t0) / span; }, Y = function (v) { return T + (H - T - B) * (1 - (v - mn) / (mx - mn)); };
-    var g = ""; for (var j = 0; j <= 4; j++) { var gv = mn + (mx - mn) * j / 4; g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(gv) + '" y2="' + Y(gv) + '" stroke="var(--line)"/><text x="' + (L - 8) + '" y="' + (Y(gv) + 4) + '" text-anchor="end" font-size="11" fill="var(--muted)">' + inr.format(gv) + "</text>"; }
+    var g = ""; for (var j = 0; j <= 4; j++) { var gv = mn + (mx - mn) * j / 4, gy = Y(gv).toFixed(1); g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + gy + '" y2="' + gy + '" stroke="var(--line)" stroke-opacity="' + (j ? 0.55 : 1) + '"/><text x="' + (L - 10) + '" y="' + (Number(gy) + 4) + '" text-anchor="end" class="bc-ax">' + bizLakh(gv) + "</text>"; }
     var dlab = function (d) { return new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }); };
-    var xl = "", lastX = -99, ticks = 7;
+    var xl = "", ticks = Math.max(3, Math.min(8, Math.floor((W - L - R) / 120)));
     for (var k = 0; k <= ticks; k++) {
-      var tt = t0 + span * k / ticks, dd = new Date(tt + 6 * 3600e3).toISOString().slice(0, 10), xx = L + (W - L - R) * k / ticks;
-      if (xx - lastX < 60) continue; lastX = xx;
-      xl += '<text x="' + xx.toFixed(1) + '" y="' + (H - 8) + '" text-anchor="' + (k === 0 ? "start" : k === ticks ? "end" : "middle") + '" font-size="11" fill="var(--muted)">' + dlab(dd) + "</text>";
+      var dd = new Date(t0 + span * k / ticks + 6 * 3600e3).toISOString().slice(0, 10), xx = L + (W - L - R) * k / ticks;
+      xl += '<text x="' + xx.toFixed(1) + '" y="' + (H - 8) + '" text-anchor="' + (k === 0 ? "start" : k === ticks ? "end" : "middle") + '" class="bc-ax">' + dlab(dd) + "</text>";
     }
-    var line = function (key, col, wd, dash) {
-      var q = pts.filter(function (p) { return p[key] != null; }); if (q.length < 2) return "";
-      return '<path d="' + q.map(function (p, i) { return (i ? "L" : "M") + X(p).toFixed(1) + " " + Y(p[key]).toFixed(1); }).join(" ") + '" fill="none" stroke="' + col + '" stroke-width="' + wd + '"' + (dash ? ' stroke-dasharray="5 4"' : "") + ' stroke-linejoin="round"/>';
+    var path = function (key) { return pts.filter(function (p) { return p[key] != null; }).map(function (p, i) { return (i ? "L" : "M") + X(p).toFixed(1) + " " + Y(p[key]).toFixed(1); }).join(" "); };
+    var cap = path("v"), base = Y(Math.max(mn, Math.min(mx, 0 > mn ? 0 : mn))).toFixed(1);
+    var area = cap + " L" + X(pts[n - 1]).toFixed(1) + " " + base + " L" + X(pts[0]).toFixed(1) + " " + base + " Z";
+    var lp = pts[n - 1], fp = pts[0], lx = X(lp), ly = Y(lp.v), lab = bizLakh(lp.v), lw = lab.length * 7 + 16;
+    box.innerHTML = '<div class="bc-wrap"><svg viewBox="0 0 ' + W + " " + H + '" width="' + W + '" height="' + H + '" role="img" aria-label="Business capital each day">' +
+      '<defs><linearGradient id="bc-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--gold)" stop-opacity=".28"/><stop offset="1" stop-color="var(--gold)" stop-opacity="0"/></linearGradient></defs>' +
+      g + '<path d="' + area + '" fill="url(#bc-fill)"/>' +
+      '<path d="' + path("st") + '" fill="none" stroke="var(--muted)" stroke-opacity=".7" stroke-width="1.3" stroke-dasharray="4 4"/>' +
+      '<path d="' + cap + '" fill="none" stroke="var(--gold)" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>' + xl +
+      '<circle cx="' + lx.toFixed(1) + '" cy="' + ly.toFixed(1) + '" r="4.5" fill="var(--gold)" stroke="var(--card, #1d1b19)" stroke-width="2"/>' +
+      '<g class="bc-last"><rect x="' + (W - R - lw).toFixed(1) + '" y="' + (ly - 30).toFixed(1) + '" width="' + lw + '" height="20" rx="10"/><text x="' + (W - R - lw / 2).toFixed(1) + '" y="' + (ly - 16).toFixed(1) + '" text-anchor="middle">' + lab + "</text></g>" +
+      '<g class="bc-hov" visibility="hidden"><line class="bc-vl" y1="' + T + '" y2="' + (H - B) + '"/><circle class="bc-ds" r="3.5"/><circle class="bc-dv" r="5"/></g>' +
+      '<rect class="bc-hit" x="' + L + '" y="' + T + '" width="' + (W - L - R) + '" height="' + (H - T - B) + '" fill="transparent"/></svg><div class="bc-tip" hidden></div></div>';
+    var svg = box.querySelector("svg"), hov = svg.querySelector(".bc-hov"), vl = hov.querySelector(".bc-vl"), dv = hov.querySelector(".bc-dv"), ds = hov.querySelector(".bc-ds"), tip = box.querySelector(".bc-tip");
+    var hit = svg.querySelector(".bc-hit");
+    var show = function (cx) {
+      var best = 0; for (var q = 1; q < n; q++) if (Math.abs(X(pts[q]) - cx) < Math.abs(X(pts[best]) - cx)) best = q;
+      var p = pts[best], px = X(p), prev = best ? pts[best - 1] : null, ch = prev ? p.v - prev.v : null;
+      hov.setAttribute("visibility", "visible"); vl.setAttribute("x1", px); vl.setAttribute("x2", px); dv.setAttribute("cx", px); dv.setAttribute("cy", Y(p.v));
+      if (p.st != null) { ds.setAttribute("cx", px); ds.setAttribute("cy", Y(p.st)); ds.style.display = ""; } else ds.style.display = "none";
+      tip.innerHTML = '<div class="d">' + new Date(p.d + "T00:00:00").toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" }) + "</div>" +
+        '<div class="v">' + inr.format(p.v) + "</div>" +
+        (ch != null ? '<div class="c ' + (ch >= 0 ? "pos" : "neg") + '">' + (ch >= 0 ? "▲ " : "▼ ") + inr.format(Math.abs(ch)) + " <span>vs " + dlab(prev.d) + "</span></div>" : "") +
+        (p.st != null ? '<div class="r"><i class="sw st"></i>Shop stock<b>' + inr.format(p.st) + "</b></div>" : "") +
+        (p.r.parts || []).filter(function (x) { return !x.info && x.k !== "stock"; }).map(function (x) { return '<div class="r"><i class="sw"></i>' + esc(x.l) + "<b>" + inr.format(x.a) + "</b></div>"; }).join("");
+      tip.hidden = false;
+      var tw = tip.offsetWidth, left = px + 14 + tw > W ? px - 14 - tw : px + 14;
+      tip.style.left = Math.max(0, left) + "px"; tip.style.top = Math.max(0, Math.min(H - tip.offsetHeight, Y(p.v) - 40)) + "px";
     };
-    var dots = pts.map(function (p) {
-      var tip = dlab(p.d) + ": " + inr.format(p.v) + (p.r.parts || []).filter(function (x) { return !x.info; }).map(function (x) { return "\n" + x.l + " " + inr.format(x.a); }).join("");
-      return '<circle cx="' + X(p).toFixed(1) + '" cy="' + Y(p.v).toFixed(1) + '" r="' + (n > 60 ? 2 : 3.2) + '" fill="var(--gold)"><title>' + esc(tip) + "</title></circle>";
-    }).join("");
-    var lp = pts[n - 1], fp = pts[0];
-    box.innerHTML = '<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Business capital each day">' + g + line("st", "var(--muted)", 1.4, true) + line("v", "var(--gold)", 2.2) + dots + xl +
-      '<text x="' + (W - R) + '" y="' + (Y(lp.v) - 8).toFixed(1) + '" text-anchor="end" font-size="11" fill="var(--gold)">' + inr.format(lp.v) + "</text></svg>";
-    var ch = lp.v - fp.v, prev = pts[n - 2];
-    $("biz-chart-s").textContent = (lp.v - prev.v >= 0 ? "Up " : "Down ") + inr.format(Math.abs(lp.v - prev.v)) + " since " + dlab(prev.d) + " · " + (ch >= 0 ? "up " : "down ") + inr.format(Math.abs(ch)) + " since " + dlab(fp.d) +
-      ". A point is saved each day the shop accounts page is opened; hover a dot for that day's breakdown.";
+    hit.addEventListener("mousemove", function (e) { var r = svg.getBoundingClientRect(); show((e.clientX - r.left) * W / r.width); });
+    hit.addEventListener("touchstart", function (e) { var r = svg.getBoundingClientRect(); show((e.touches[0].clientX - r.left) * W / r.width); }, { passive: true });
+    hit.addEventListener("mouseleave", function () { hov.setAttribute("visibility", "hidden"); tip.hidden = true; });
+    var ch2 = lp.v - fp.v, prev2 = pts[n - 2];
+    $("biz-chart-s").textContent = (lp.v - prev2.v >= 0 ? "Up " : "Down ") + inr.format(Math.abs(lp.v - prev2.v)) + " since " + dlab(prev2.d) + " · " + (ch2 >= 0 ? "up " : "down ") + inr.format(Math.abs(ch2)) + " since " + dlab(fp.d) +
+      ". One point is saved each day the shop accounts page is opened.";
   }
+  var bizRz; window.addEventListener("resize", function () { clearTimeout(bizRz); bizRz = setTimeout(function () { if ($("biz-chart-w") && !$("biz-chart-w").closest("[hidden]")) renderBizChart(); }, 150); });
   $("biz-range").addEventListener("click", function (e) {
     var b = e.target.closest("[data-r]"); if (!b) return;
     bizRange = Number(b.dataset.r);
