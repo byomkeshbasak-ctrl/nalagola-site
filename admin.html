@@ -1186,8 +1186,8 @@
           <div id="cost-preview" class="preview" hidden></div>
           <div class="list-head">
             <h2 id="items-title">Items</h2>
-            <button type="button" class="cost-up" id="item-add-btn" aria-expanded="false" aria-controls="item-add">Add item</button>
-            <label class="cost-up" id="cost-drop" title="Upload a cost price file (.xlsx, .xls or .csv)">Upload cost prices<input type="file" id="cost-file" accept=".xlsx,.xls,.csv"></label>
+            <button type="button" class="cost-up" id="item-add-btn" aria-expanded="false" aria-controls="item-add" hidden>Add item</button>
+            <label class="cost-up" id="cost-drop" title="Upload a cost price file (.xlsx, .xls or .csv)" hidden>Upload cost prices<input type="file" id="cost-file" accept=".xlsx,.xls,.csv"></label>
             <input class="search" id="items-search" type="search" placeholder="Search items" aria-label="Search items">
             <div class="seg" id="items-filter" role="group" aria-label="Filter items">
               <button type="button" data-f="all" aria-pressed="true">All</button>
@@ -6359,7 +6359,7 @@
       var q0 = stk0[normKey(i.item_name) + "|" + Number(i.mrp)] || 0; if (!q0) return;
       mrpV += q0 * Number(i.mrp); if (i.cost_price != null) costV += q0 * Number(i.cost_price); else noCostB += q0;
     });
-    $("items-title").textContent = state.items.length + " items" + (state.itemStockDate ? " · " + num.format(stTot) + " bottles in stock · Cost " + inr.format(costV) + " · MRP " + inr.format(mrpV) : "") + (missing ? " · " + missing + " without cost" : "");
+    $("items-title").textContent = "Total items " + state.items.length + (state.itemStockDate ? " · Total bottles " + num.format(stTot) + " · Total cost " + inr.format(costV) + " · Total MRP value " + inr.format(mrpV) : "") + (missing ? " · " + missing + " without cost" : "");
     $("items-title").title = state.itemStockDate ? "Closing stock on " + fmtDate(state.itemStockDate) + (noCostB ? ". " + num.format(noCostB) + " bottles have no cost price and aren't in the cost total." : "") : "";
     var tbl = $("items-table");
     if (!rows.length) { tbl.innerHTML = '<tr><td class="empty">' + (state.items.length ? "No items match." : "No items yet. Upload a cost sheet or a stock report.") + "</td></tr>"; return; }
