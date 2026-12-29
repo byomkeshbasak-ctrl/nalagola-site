@@ -154,7 +154,7 @@
   .inc-sum b { font-size: 1.1rem; }
   .inc-sum b.neg { color: var(--red, #e07a6f); }
   table.inc-t { table-layout: fixed; width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
-  table.inc-t th { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; background: rgba(255, 255, 255, 0.03); padding: 11px 14px; border-bottom: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  table.inc-t th { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; background: rgba(255, 255, 255, 0.03); padding: 11px 14px; border-bottom: 1px solid var(--line); white-space: normal; line-height: 1.3; vertical-align: bottom; }
   table.inc-t td { padding: 11px 14px; border-bottom: 1px solid rgba(255, 255, 255, 0.05); font-variant-numeric: tabular-nums; vertical-align: middle; }
   table.inc-t tbody tr:nth-child(even) td { background: rgba(255, 255, 255, 0.015); }
   table.inc-t tbody tr:hover td { background: rgba(201, 169, 110, 0.06); }
@@ -172,6 +172,9 @@
   .inc-chip.mute { background: rgba(255, 255, 255, 0.05); color: var(--muted); }
   .inc-lock { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 0.85rem; }
   .inc-set { display: inline-flex; align-items: center; gap: 8px; }
+  .inc-ln { min-height: 34px; display: flex; align-items: center; justify-content: center; }
+  .inc-ln + .inc-ln { border-top: 1px dashed rgba(255, 255, 255, 0.06); }
+  table.inc-t.inc-main select { min-width: 110px; padding: 4px 6px; }
   .inc-btn { padding: 5px 12px; border-radius: 8px; border: 1px solid var(--gold, #c9a96e); background: transparent; color: var(--gold, #c9a96e); cursor: pointer; font-weight: 600; }
   .inc-btn:hover { background: rgba(201, 169, 110, 0.12); }
   .inc-ok { color: var(--green, #7fcf9a); font-weight: 600; }
@@ -6217,6 +6220,14 @@
       pays.forEach(function (p) { if (p.m < first) first = p.m; });
       var months = []; for (var m = lastM; m >= first; m = prevMonth(m + "-01")) months.push(m);
       var lift = (I.lift[cur] || {}), fmtC = function (n) { return Math.abs(n - Math.round(n)) < 0.05 ? num.format(Math.round(n)) : n.toFixed(1); };
+      var opts = function (sel2) { var o = [], d = new Date(); d.setMonth(d.getMonth() + 1);
+        for (var i = 0; i < 18; i++) { d.setMonth(d.getMonth() - 1); var mm = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); o.push('<option value="' + mm + '"' + (mm === sel2 ? " selected" : "") + ">" + incMon(mm) + "</option>"); }
+        return o.join(""); };
+      // each payment's lifting month: a dropdown and Lock until it's locked, then frozen
+      var monCell = function (p) {
+        return p.moved ? '<span class="inc-lock" title="Locked">&#128274; ' + incMon(p.m) + "</span>"
+          : '<span class="inc-set"><select class="inc-m" data-incm="' + p.id + '">' + opts(p.m) + '</select><button type="button" class="inc-btn" data-inclock="' + p.id + '">Lock</button></span>';
+      };
       var unpaid = 0, totP = 0, totC = 0, totPc = 0, totB = 0, totCs = 0;
       var rows = months.map(function (m) {
         var L = lift[m], c = L ? L.cases : 0, got = pays.filter(function (p) { return p.m === m; }), amt = got.reduce(function (a, p) { return a + p.amt; }, 0);
@@ -6229,24 +6240,15 @@
         return "<tr" + (!amt && c && !before && !open ? ' class="inc-due"' : "") + '><td class="inc-m1">' + incMon(m) + '</td><td class="num">' + (before ? "–" : num.format(L ? L.bottles : 0)) + '</td><td class="num">' + (before ? "–" : c ? fmtC(c) : "0") +
           (L && L.noSize ? ' <span class="warn-t" title="Bottles without a case size">+' + num.format(L.noSize) + " btl</span>" : "") +
           '</td><td class="num strong">' + (amt ? inr.format(amt) : "–") + '</td><td class="num">' + (amt && c ? inr2.format(amt / c) : "–") + '</td><td class="ctr">' +
-          (got.length ? got.map(function (p) { return fmtDate(p.d); }).join(", ") : "–") + '</td><td class="ctr">' + st + "</td></tr>";
+          (got.length ? got.map(function (p) { return '<div class="inc-ln"' + (got.length > 1 ? ' title="' + esc(p.who) + " " + inr.format(p.amt) + '"' : "") + ">" + fmtDate(p.d) + "</div>"; }).join("") : "–") +
+          '</td><td class="ctr">' + (got.length ? got.map(function (p) { return '<div class="inc-ln">' + monCell(p) + "</div>"; }).join("") : "–") + '</td><td class="ctr">' + st + "</td></tr>";
       }).join("");
       var avg = totC ? totPc / totC : 0;
       var head = '<div class="inc-sum"><div><span>Received</span><b>' + inr.format(totP) + "</b></div><div><span>Average per case</span><b>" + (avg ? inr2.format(avg) : "–") + "</b></div><div><span>Months not paid</span><b" + (unpaid ? ' class="neg"' : "") + ">" + unpaid + "</b></div></div>";
-      var t1 = '<div class="table-wrap"><table class="inc-t inc-main"><colgroup><col style="width:13%"><col style="width:13%"><col style="width:13%"><col style="width:16%"><col style="width:13%"><col style="width:16%"><col style="width:16%"></colgroup>' +
-        '<thead><tr><th>Lifting month</th><th class="num">Bottles lifted</th><th class="num">Cases lifted</th><th class="num">Incentive received</th><th class="num">Per case</th><th class="ctr">Paid on</th><th class="ctr">Status</th></tr></thead><tbody>' + rows +
-        '</tbody><tfoot><tr><td>Total</td><td class="num">' + num.format(totB) + '</td><td class="num">' + fmtC(totCs) + '</td><td class="num">' + inr.format(totP) + '</td><td class="num">' + (avg ? inr2.format(avg) : "–") + "</td><td></td><td></td></tr></tfoot></table></div>";
-      var opts = function (sel2) { var o = [], d = new Date(); d.setMonth(d.getMonth() + 1);
-        for (var i = 0; i < 18; i++) { d.setMonth(d.getMonth() - 1); var mm = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); o.push('<option value="' + mm + '"' + (mm === sel2 ? " selected" : "") + ">" + incMon(mm) + "</option>"); }
-        return o.join(""); };
-      // the month a payment is for is frozen once locked
-      var t2 = pays.length ? '<h3 class="inc-h">Payments</h3><div class="table-wrap"><table class="inc-t"><colgroup><col style="width:20%"><col style="width:30%"><col style="width:20%"><col style="width:30%"></colgroup>' +
-        '<thead><tr><th>Received</th><th>Paid by</th><th class="num">Amount</th><th class="ctr">For lifting month</th></tr></thead><tbody>' +
-        pays.slice().reverse().map(function (p) {
-          var cell = p.moved ? '<span class="inc-lock" title="Locked">&#128274; ' + incMon(p.m) + "</span>"
-            : '<span class="inc-set"><select class="inc-m" data-incm="' + p.id + '">' + opts(p.m) + '</select><button type="button" class="inc-btn" data-inclock="' + p.id + '">Lock</button></span>';
-          return "<tr><td>" + fmtDate(p.d) + "</td><td>" + esc(p.who) + '</td><td class="num strong">' + inr.format(p.amt) + '</td><td class="ctr">' + cell + "</td></tr>";
-        }).join("") + "</tbody></table></div>" : '<div class="empty">No payments from ' + esc(cur) + " yet.</div>";
+      var t1 = '<div class="table-wrap"><table class="inc-t inc-main"><colgroup><col style="width:11%"><col style="width:10%"><col style="width:10%"><col style="width:13%"><col style="width:10%"><col style="width:12%"><col style="width:20%"><col style="width:14%"></colgroup>' +
+        '<thead><tr><th>Lifting month</th><th class="num">Bottles lifted</th><th class="num">Cases lifted</th><th class="num">Incentive received</th><th class="num">Per case</th><th class="ctr">Paid on</th><th class="ctr">For lifting month</th><th class="ctr">Status</th></tr></thead><tbody>' + rows +
+        '</tbody><tfoot><tr><td>Total</td><td class="num">' + num.format(totB) + '</td><td class="num">' + fmtC(totCs) + '</td><td class="num">' + inr.format(totP) + '</td><td class="num">' + (avg ? inr2.format(avg) : "–") + "</td><td></td><td></td><td></td></tr></tfoot></table></div>";
+      var t2 = pays.length ? "" : '<div class="empty">No payments from ' + esc(cur) + " yet.</div>";
       $("inc-body").innerHTML = head + t1 + t2;
       $("inc-body").querySelectorAll("[data-incm]").forEach(function (s2) { s2.onchange = function () { var p = pays.find(function (x) { return x.id === s2.dataset.incm; }); if (p) p.pick = s2.value; }; });
       $("inc-body").querySelectorAll("[data-inclock]").forEach(function (b2) { b2.onclick = async function () {
