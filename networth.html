@@ -7074,7 +7074,12 @@
         row.parts.push({ x: x, s: it.str });
       });
       rows.sort(function (a, b) { return b.y - a.y; });
-      rows.forEach(function (r) { out.push(r.parts.sort(function (a, b) { return a.x - b.x; }).map(function (p) { return p.s; }).join(" ").replace(/\s+/g, " ").trim()); });
+      // Some banks lay a second, hidden copy of the text over the first: drop a piece that repeats one already at the same spot
+      rows.forEach(function (r) {
+        var ps = r.parts.sort(function (a, b) { return a.x - b.x; }), keep = [];
+        ps.forEach(function (p) { if (!keep.some(function (k) { return k.s === p.s && Math.abs(k.x - p.x) < 3; })) keep.push(p); });
+        out.push(keep.map(function (p) { return p.s; }).join(" ").replace(/\s+/g, " ").trim());
+      });
     }
     return out;
   }
@@ -7139,7 +7144,7 @@
       var dm = DATE_RE.exec(line), date = dm && dm.index <= 15 ? dateISO(dm) : null;
       if (!date) { // a narration that wrapped onto the next line
         var last = rows[rows.length - 1];
-        if (last && cont < 2 && !/\d[\d,]*\.\d{2}/.test(line) && line.length < 90 && !SKIP_RE.test(line)) { last.desc += " " + line; cont++; } else cont = 9;
+        if (last && cont < 2 && !/\d[\d,]*\.\d{2}/.test(line) && line.length < 90 && !SKIP_RE.test(line) && !/^#|international spends|^\d+%$/i.test(line)) { last.desc += " " + line; cont++; } else cont = 9;
         return;
       }
       var amts = [], re = new RegExp(AMT.source, "g"), am;
@@ -7152,6 +7157,8 @@
         if (!toNum(txn[0]) && amts.length >= 3) txn = amts[amts.length - 3];
       }
       var tail = line.slice(txn.index + txn[0].length).trim(), before = line.slice(0, txn.index).trim();
+      // amounts printed in a scrambled font (e.g. "HPP.QQ" for 165.83) after the real one are left out
+      if (kind === "card") tail = tail.replace(/(^|\s)`?[A-Z]{1,3}(,[A-Z]{2,3})*\.[A-Z]{2}(?=\s|$)/g, " ").replace(/\s+/g, " ").trim();
       if (kind === "card" && tail.length > 4 && !/^(cr|dr)\b/i.test(tail)) { cont = 9; return; }
       var amt = toNum(txn[0]); if (!(amt > 0)) { cont = 9; return; }
       var mark = null;
@@ -7167,6 +7174,7 @@
       r.desc = r.desc.replace(DATE_RE_G, " ").replace(/\b\d{1,2}:\d{2}(:\d{2})?\b/g, " ").replace(/\b\d{6,}\b/g, " ").replace(/[₹`]|\bINR\b/g, " ")
         .replace(/(^|\s)(cr|dr|\+|-)$/i, " ").replace(/\s+/g, " ").replace(/^[\s\-|:,.\/]+|[\s\-|:,.\/]+$/g, "");
     });
+    if (kind === "card") rows.forEach(function (r) { r.desc = r.desc.replace(/\s\d{1,5}$/, "").trim(); });   // reward points column
     rows = rows.filter(function (r) { return r.desc; });
     if (kind === "card") rows.forEach(function (r) { r.dir = r.mark || "out"; });
     else bankDirections(rows, open);
