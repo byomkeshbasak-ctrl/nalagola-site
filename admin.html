@@ -241,6 +241,21 @@
   .search { width: 200px; padding: 7px 10px; font-size: 0.85rem; }
   .table-wrap { overflow-x: auto; }
   .table-wrap.tall { max-height: 520px; overflow-y: auto; }
+  .top-card { margin-top: 18px; }
+  .top-card .list-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .top-pick { margin: 0 0 0 auto; display: flex; align-items: center; gap: 8px; font-size: 0.85rem; }
+  .top-pick select { margin: 0; width: auto; padding: 6px 10px; }
+  .top-list { display: grid; gap: 10px; margin-top: 8px; }
+  .top-row { display: grid; grid-template-columns: 28px minmax(160px, 260px) minmax(0, 1fr) 150px; align-items: center; gap: 14px; }
+  .top-rank { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 0.78rem; font-weight: 700; background: rgba(201, 169, 110, 0.14); color: var(--gold, #c9a96e); }
+  .top-row:nth-child(-n+3) .top-rank { background: var(--gold, #c9a96e); color: #1b1814; }
+  .top-name b { display: block; font-size: 0.88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .top-name span, .top-val span { display: block; font-size: 0.72rem; color: var(--muted); }
+  .top-bar { height: 12px; background: rgba(255, 255, 255, 0.04); border-radius: 999px; overflow: hidden; }
+  .top-bar i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, rgba(201, 169, 110, 0.55), var(--gold, #c9a96e)); }
+  .top-val { text-align: right; font-variant-numeric: tabular-nums; }
+  .top-val b { font-size: 0.9rem; }
+  @media (max-width: 700px) { .top-row { grid-template-columns: 24px minmax(0, 1fr) 110px; } .top-bar { grid-column: 2 / -1; } }
   .items-range { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 4px 0 12px; font-size: 0.85rem; }
   .items-range label { display: flex; align-items: center; gap: 6px; margin: 0; }
   .items-range select, .items-range input { margin: 0; width: auto; padding: 6px 10px; }
@@ -1186,6 +1201,17 @@
 
     <!-- ===== Items & costs ===== -->
     <section id="pane-items" role="tabpanel" hidden>
+      <div class="card top-card">
+        <div class="list-head">
+          <h2>Top 10 selling items</h2>
+          <div class="seg" id="top-by" role="group" aria-label="Rank by"><button type="button" data-b="value" aria-pressed="true">Sales ₹</button><button type="button" data-b="btl" aria-pressed="false">Bottles</button></div>
+          <label class="top-pick">Period <select id="top-preset">
+            <option value="lm">Last month</option><option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option>
+            <option value="fy">This financial year</option><option value="all">All records</option>
+          </select></label>
+        </div>
+        <div id="top-body"><div class="empty">Loading…</div></div>
+      </div>
       <div class="panel">
         <div class="card">
           <div id="cost-preview" class="preview" hidden></div>
@@ -1813,7 +1839,7 @@
     if (tab === "stmt") loadStatement().then(epInit);
     if (tab === "itax") txLoad();
     if (tab === "indent") loadIndent();
-    if (tab === "items") { loadOrders(); loadIncentives(); }
+    if (tab === "items") { loadOrders(); loadIncentives(); loadTop(); }
     if (LEDGERS[tab]) { renderForm(); renderLedger(); }
     if (tab === "dues") { resetDuesForm(); renderDues(); }
     if (tab === "book") renderBook();
@@ -6431,6 +6457,43 @@
     if (R.from && R.to && R.from > R.to) { toast("From is after To"); return; }
     if (R.from && R.to) loadItemRange();
   }); });
+  // ---------- Top 10 selling items for a period (from StockOut and sale value in the daily stock reports) ----------
+  state.top = { preset: "30", by: "value" };
+  async function loadTop() {
+    var T = state.top, dd = irDates(T.preset), tag = T.preset + dd.join(); T.tag = tag;
+    $("top-body").innerHTML = '<div class="empty">Loading…</div>';
+    var r = await fetchAll(function () { return sb.from("stock_report_lines").select("report_date,item_name,stock_out,sale_value,category").gte("report_date", dd[0]).lte("report_date", dd[1]).gt("stock_out", 0); });
+    if (T.tag !== tag) return;
+    if (r.error) { $("top-body").innerHTML = '<div class="empty">Couldn\'t load sales: ' + esc(r.error.message) + "</div>"; return; }
+    var by = {}, days = {}, totV = 0, totB = 0;
+    (r.data || []).forEach(function (l) {
+      days[l.report_date] = 1;
+      var k = cleanName(l.item_name), x = by[k] || (by[k] = { name: k, cat: l.category || "", btl: 0, value: 0 });
+      x.btl += Number(l.stock_out) || 0; x.value += Number(l.sale_value) || 0; totB += Number(l.stock_out) || 0; totV += Number(l.sale_value) || 0;
+    });
+    T.rows = Object.keys(by).map(function (k) { return by[k]; }); T.totV = totV; T.totB = totB;
+    var dl = Object.keys(days).sort(); T.d0 = dl[0]; T.d1 = dl[dl.length - 1]; T.n = dl.length;
+    renderTop();
+  }
+  function renderTop() {
+    var T = state.top, key = T.by, rows = (T.rows || []).slice().sort(function (a, b) { return b[key] - a[key]; }).slice(0, 10);
+    if (!rows.length) { $("top-body").innerHTML = '<div class="empty">No sales in this period.</div>'; return; }
+    var mx = rows[0][key] || 1, tot = key === "value" ? T.totV : T.totB, fmt = function (r) { return key === "value" ? inr.format(r.value) : num.format(r.btl) + " btl"; };
+    var top10 = rows.reduce(function (a, r) { return a + r[key]; }, 0);
+    $("top-body").innerHTML = '<div class="top-list">' + rows.map(function (r, i) {
+      var w = Math.max(2, r[key] / mx * 100), sh = tot ? r[key] / tot * 100 : 0;
+      return '<div class="top-row"><div class="top-rank">' + (i + 1) + '</div><div class="top-name"><b>' + esc(r.name) + "</b><span>" + esc(r.cat) + '</span></div>' +
+        '<div class="top-bar"><i style="width:' + w.toFixed(1) + '%"></i></div><div class="top-val"><b>' + fmt(r) + "</b><span>" +
+        (key === "value" ? num.format(r.btl) + " btl" : inr.format(r.value)) + " · " + sh.toFixed(1) + "%</span></div></div>";
+    }).join("") + "</div>" +
+      '<p class="note">' + (T.n ? T.n + " day" + (T.n > 1 ? "s" : "") + " of reports, " + fmtDate(T.d0) + " to " + fmtDate(T.d1) + ". " : "") + "These 10 items made " + (tot ? (top10 / tot * 100).toFixed(1) : "0") + "% of " +
+      (key === "value" ? "sales (" + inr.format(T.totV) + ")" : "bottles sold (" + num.format(T.totB) + ")") + ".</p>";
+  }
+  $("top-preset").addEventListener("change", function () { state.top.preset = this.value; loadTop(); });
+  $("top-by").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-b]"); if (!b) return; state.top.by = b.dataset.b;
+    this.querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); }); renderTop();
+  });
   // ---------- Change an item's MRP / cost (from the beginning or from a date) ----------
   var ITEM_CATS = ["Whisky", "Rum", "Vodka", "Gin", "Brandy", "Beer", "Wines", "Overseas Spirits", "Country Spirits", "Other"];
   function itemEditRow(i) {
