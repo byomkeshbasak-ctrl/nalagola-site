@@ -3702,10 +3702,10 @@
     Object.keys(m).forEach(function (k) { if (months.indexOf(k) < 0) months.push(k); });
     months.sort().reverse();
     var cells = function (x) {
-      var net = x.gp + x.inc - x.exp;
-      return '<td class="num">' + inr.format(x.sales) + '</td><td class="num">' + inr.format(x.gp) + '</td><td class="num">' + pct(x.gp, x.sales) +
-        '</td><td class="num">' + inr.format(x.inc) + '</td><td class="num">' + inr.format(x.exp) + '</td><td class="num ' + (net >= 0 ? "pos" : "neg") + '">' + inr.format(net) +
-        '</td><td class="num">' + inr.format(x.buy) + '</td><td class="num">' + inr.format(x.bar) + "</td>";
+      var net = x.gp + x.inc + x.bar - x.exp;   // total profit: shop gross profit + other income + bar counter profit − expenses
+      return '<td class="num">' + inr.format(x.sales) + '</td><td class="num">' + inr.format(x.buy) + '</td><td class="num">' + inr.format(x.gp) + '</td><td class="num">' + pct(x.gp, x.sales) +
+        '</td><td class="num">' + inr.format(x.inc) + '</td><td class="num">' + inr.format(x.bar) + '</td><td class="num">' + inr.format(x.exp) +
+        '</td><td class="num ' + (net >= 0 ? "pos" : "neg") + '">' + inr.format(net) + "</td>";
     };
     var T = blank();
     var body = months.map(function (k) {
@@ -3721,8 +3721,8 @@
       }
       return row;
     }).join("");
-    tbl.innerHTML = '<thead><tr><th>Month</th><th class="num">Sales</th><th class="num">Gross profit</th>' +
-      '<th class="num">Margin</th><th class="num">Other income</th><th class="num">Expenses</th><th class="num">Net profit</th><th class="num" title="Stock received at cost">Purchases</th><th class="num" title="Bar counter profit: goods margin plus rent for the month; rent is not in Other income here">Bar counter (profit)</th></tr></thead>' +
+    tbl.innerHTML = '<thead><tr><th>Month</th><th class="num">Sales</th><th class="num" title="Stock received at cost">Purchases</th><th class="num">Gross profit</th><th class="num">Margin</th>' +
+      '<th class="num" title="Rent is not in Other income here; it is in Bar counter">Other income</th><th class="num" title="Bar counter profit: goods margin plus rent for the month">Bar counter (net)</th><th class="num">Expenses</th><th class="num" title="Gross profit + other income + bar counter − expenses">Total profit</th></tr></thead>' +
       "<tbody>" + body + '</tbody><tfoot><tr><td>Total</td>' + cells(T) + "</tr></tfoot>";
   }
 
