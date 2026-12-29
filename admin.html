@@ -3686,10 +3686,13 @@
       day(d).stock = Number(r.closing_value_cost);
     });
     state.allExp.forEach(function (e) { add(e.expense_date, "exp", Number(e.amount)); });
-    state.allBook.forEach(function (b) { add(b.ledger_date, "bar", Number(b.bar_collection || 0)); });
-    state.allIncome.forEach(function (x) { add(x.income_date, "inc", Number(x.amount)); });
-    state.barExp.forEach(function (x) { add(x.expense_date, "bar", -Number(x.amount)); });
-    state.barOnline.forEach(function (x) { add(x.collection_date, "bar", Number(x.amount)); });
+    // Bar counter column = its profit, as in the Bar counter section: goods margin on the day goods went to the rep,
+    // plus rent in the month it's for. Rent is left out of Other income here so it isn't counted twice.
+    (state.bk.goods || []).forEach(function (g) { if (g.goods_date >= START_DATE) add(g.goods_date, "bar", Number(g.qty) * (Number(g.sell_price) - Number(g.cost_price))); });
+    state.allIncome.forEach(function (x) {
+      if (isRent(x)) { var rm = rentMonth(x); if (rm >= START_DATE.slice(0, 7)) bucket(rm).bar += Number(x.amount); return; }
+      add(x.income_date, "inc", Number(x.amount));
+    });
     var months = [];
     for (var k = START_DATE.slice(0, 7); k <= t; ) {
       months.push(k);
@@ -3719,7 +3722,7 @@
       return row;
     }).join("");
     tbl.innerHTML = '<thead><tr><th>Month</th><th class="num">Sales</th><th class="num">Gross profit</th>' +
-      '<th class="num">Margin</th><th class="num">Other income</th><th class="num">Expenses</th><th class="num">Net profit</th><th class="num" title="Stock received at cost">Purchases</th><th class="num" title="Bar collection minus bar expenses">Bar counter (net)</th></tr></thead>' +
+      '<th class="num">Margin</th><th class="num">Other income</th><th class="num">Expenses</th><th class="num">Net profit</th><th class="num" title="Stock received at cost">Purchases</th><th class="num" title="Bar counter profit: goods margin plus rent for the month; rent is not in Other income here">Bar counter (profit)</th></tr></thead>' +
       "<tbody>" + body + '</tbody><tfoot><tr><td>Total</td>' + cells(T) + "</tr></tfoot>";
   }
 
