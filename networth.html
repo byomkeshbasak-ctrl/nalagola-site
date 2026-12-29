@@ -1572,6 +1572,14 @@
           <a class="ghost" href="admin.html">Open shop accounts</a>
         </div>
         <div class="tiles" id="biz-parts"></div>
+        <div class="ct-chart gold-chart" id="biz-chart-w" hidden>
+          <div class="ct-chart-h"><h3>Business capital, day by day</h3>
+            <span class="ct-key"><i style="background:var(--gold)"></i>Business capital <i style="background:var(--muted)"></i>Shop stock value</span>
+            <div class="seg" id="biz-range" role="group" aria-label="Period"><button type="button" data-r="30" aria-pressed="false">1M</button><button type="button" data-r="91" aria-pressed="true">3M</button><button type="button" data-r="182" aria-pressed="false">6M</button><button type="button" data-r="365" aria-pressed="false">1Y</button><button type="button" data-r="0" aria-pressed="false">All</button></div>
+          </div>
+          <div id="biz-chart"></div>
+          <p class="mf-note" id="biz-chart-s"></p>
+        </div>
         <div class="table-wrap" hidden role="region" aria-label="Shop capital history"><table id="biz-table"></table></div>
         <div class="mf-note">This is read from the shop accounts. It refreshes each time the shop accounts page is opened.</div>
       </section>
@@ -5945,7 +5953,7 @@
     var q = await Promise.all([
       sb.from("nw_items").select("*").order("created_at"),
       sb.from("market_rates").select("*"),
-      sb.from("business_capital").select("*").order("as_of", { ascending: false }).limit(90),
+      sb.from("business_capital").select("*").order("as_of", { ascending: false }).limit(2000),
       sb.from("household_expenses").select("*").order("exp_date").order("created_at")
     ]);
     if (q.some(function (x) { return x.error; })) toast("Some sections couldn't load. Try reloading the page.");
@@ -6352,7 +6360,53 @@
   }
 
   // ---------- Business capital (saved by the shop accounts page) ----------
+  // ---------- Business capital chart: one point per day the shop accounts were opened ----------
+  var bizRange = 91;
+  function renderBizChart() {
+    var w = $("biz-chart-w"), box = $("biz-chart"); if (!w || !box) return;
+    var part = function (r, k) { var p = (r.parts || []).find(function (x) { return x.k === k; }); return p ? Number(p.a) : null; };
+    var pts = biz.list.slice().reverse().map(function (r) { return { d: r.as_of, v: Number(r.total), st: part(r, "stock"), r: r }; });
+    // a lone early snapshot (taken while the opening balances were still being set up) is left out: the line starts after any gap of over 2 weeks
+    for (var gi = pts.length - 1; gi > 0; gi--) if (Date.parse(pts[gi].d) - Date.parse(pts[gi - 1].d) > 14 * 864e5) { pts = pts.slice(gi); break; }
+    if (bizRange) { var cd = new Date(todayISO() + "T00:00:00"); cd.setDate(cd.getDate() - bizRange); var cut = cd.getFullYear() + "-" + String(cd.getMonth() + 1).padStart(2, "0") + "-" + String(cd.getDate()).padStart(2, "0"); pts = pts.filter(function (p) { return p.d >= cut; }); }
+    if (pts.length < 2) { w.hidden = biz.list.length < 2; box.innerHTML = '<p class="mf-note">Not enough days in this period yet.</p>'; $("biz-chart-s").textContent = ""; return; }
+    w.hidden = false;
+    var W = 1100, H = 280, L = 78, R = 16, T = 16, B = 30, n = pts.length;
+    var t0 = Date.parse(pts[0].d), t1 = Date.parse(pts[n - 1].d), span = Math.max(1, t1 - t0);
+    var vals = []; pts.forEach(function (p) { vals.push(p.v); if (p.st != null) vals.push(p.st); });
+    var mx = Math.max.apply(null, vals), mn = Math.min.apply(null, vals), pad = (mx - mn) * 0.08 || Math.abs(mx) * 0.05 || 1; mx += pad; mn = mn >= 0 ? Math.max(0, mn - pad) : mn - pad;
+    var X = function (p) { return L + (W - L - R) * (Date.parse(p.d) - t0) / span; }, Y = function (v) { return T + (H - T - B) * (1 - (v - mn) / (mx - mn)); };
+    var g = ""; for (var j = 0; j <= 4; j++) { var gv = mn + (mx - mn) * j / 4; g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(gv) + '" y2="' + Y(gv) + '" stroke="var(--line)"/><text x="' + (L - 8) + '" y="' + (Y(gv) + 4) + '" text-anchor="end" font-size="11" fill="var(--muted)">' + inr.format(gv) + "</text>"; }
+    var dlab = function (d) { return new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }); };
+    var xl = "", lastX = -99, ticks = 7;
+    for (var k = 0; k <= ticks; k++) {
+      var tt = t0 + span * k / ticks, dd = new Date(tt + 6 * 3600e3).toISOString().slice(0, 10), xx = L + (W - L - R) * k / ticks;
+      if (xx - lastX < 60) continue; lastX = xx;
+      xl += '<text x="' + xx.toFixed(1) + '" y="' + (H - 8) + '" text-anchor="' + (k === 0 ? "start" : k === ticks ? "end" : "middle") + '" font-size="11" fill="var(--muted)">' + dlab(dd) + "</text>";
+    }
+    var line = function (key, col, wd, dash) {
+      var q = pts.filter(function (p) { return p[key] != null; }); if (q.length < 2) return "";
+      return '<path d="' + q.map(function (p, i) { return (i ? "L" : "M") + X(p).toFixed(1) + " " + Y(p[key]).toFixed(1); }).join(" ") + '" fill="none" stroke="' + col + '" stroke-width="' + wd + '"' + (dash ? ' stroke-dasharray="5 4"' : "") + ' stroke-linejoin="round"/>';
+    };
+    var dots = pts.map(function (p) {
+      var tip = dlab(p.d) + ": " + inr.format(p.v) + (p.r.parts || []).filter(function (x) { return !x.info; }).map(function (x) { return "\n" + x.l + " " + inr.format(x.a); }).join("");
+      return '<circle cx="' + X(p).toFixed(1) + '" cy="' + Y(p.v).toFixed(1) + '" r="' + (n > 60 ? 2 : 3.2) + '" fill="var(--gold)"><title>' + esc(tip) + "</title></circle>";
+    }).join("");
+    var lp = pts[n - 1], fp = pts[0];
+    box.innerHTML = '<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Business capital each day">' + g + line("st", "var(--muted)", 1.4, true) + line("v", "var(--gold)", 2.2) + dots + xl +
+      '<text x="' + (W - R) + '" y="' + (Y(lp.v) - 8).toFixed(1) + '" text-anchor="end" font-size="11" fill="var(--gold)">' + inr.format(lp.v) + "</text></svg>";
+    var ch = lp.v - fp.v, prev = pts[n - 2];
+    $("biz-chart-s").textContent = (lp.v - prev.v >= 0 ? "Up " : "Down ") + inr.format(Math.abs(lp.v - prev.v)) + " since " + dlab(prev.d) + " · " + (ch >= 0 ? "up " : "down ") + inr.format(Math.abs(ch)) + " since " + dlab(fp.d) +
+      ". A point is saved each day the shop accounts page is opened; hover a dot for that day's breakdown.";
+  }
+  $("biz-range").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-r]"); if (!b) return;
+    bizRange = Number(b.dataset.r);
+    this.querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+    renderBizChart();
+  });
   function renderBusiness() {
+    renderBizChart();
     var l = biz.latest;
     $("biz-total").textContent = l ? inr.format(l.total) : "–";
     $("biz-total-s").textContent = l ? "As of " + fmtDate(l.as_of) + " · read from the shop accounts" : "Open the shop accounts page once and this fills in.";
