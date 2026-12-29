@@ -1671,8 +1671,7 @@
         { name: "source", label: "From (distributor or buyer, optional)", type: "sourcepick" },
         { name: "received_into", label: "Paid into", type: "select", def: "bank",
           options: [{ v: "bank", l: "Bank account (adds to bank balance)" }, { v: "cash_credit", l: "SBI cash credit (reduces amount used)" }, { v: "shop", l: "Shop (cash at the counter, counted in the daily ledger)" }] },
-        { name: "description", label: "Note (optional), e.g. scheme or invoice no.", type: "text" },
-        { name: "for_month", label: "Rent only: bar profit for month (blank = the month before)", type: "month" }
+        { name: "description", label: "Note (optional), e.g. scheme or invoice no.", type: "text" }
       ],
       cols: [
         { key: "income_date", label: "Date", date: true },
@@ -2452,15 +2451,11 @@
 
   // Net profit for the month on view, worked out the same way as the "Total profit" card:
   // shop net profit (gross profit + other income − expenses) + bar counter profit (selling − cost).
-  // Rent from the bar counter is bar profit for the month it pays for: the month before it came in, unless set on the entry
-  var isRent = function (x) { return x.category === "Rent received"; };
-  var rentMonth = function (x) { if (x.for_month) return x.for_month; var d = new Date(x.income_date.slice(0, 7) + "-01T00:00:00"); d.setMonth(d.getMonth() - 1); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); };
-  function barRent(all) { return state.allIncome.filter(function (x) { return isRent(x) && (all ? rentMonth(x) >= START_DATE.slice(0, 7) : rentMonth(x) === state.month); }).reduce(function (a, x) { return a + Number(x.amount || 0); }, 0); }
   function monthProfit() {
     var r = monthRange(state.month);
-    var shop = sum(state.reports, "gross_profit") + sum(state.ledger.income.filter(function (x) { return !isRent(x); })) - sum(state.ledger.expenses);
+    var shop = sum(state.reports, "gross_profit") + sum(state.ledger.income) - sum(state.ledger.expenses);
     var bar = (state.bk.goods || []).filter(function (g) { return g.goods_date >= r[0] && g.goods_date <= r[1]; })
-      .reduce(function (a, g) { return a + g.qty * (g.sell_price - g.cost_price); }, 0) + barRent(false);
+      .reduce(function (a, g) { return a + g.qty * (g.sell_price - g.cost_price); }, 0);
     return { shop: shop, bar: bar, total: shop + bar };
   }
 
@@ -3350,7 +3345,7 @@
     var within = function (d) { return all ? d >= START_DATE : d >= r[0] && d <= r[1]; };
     var reps = all ? state.allReports.filter(function (x) { return within(x.report_date); }) : state.reports;
     var exps = all ? state.allExp.filter(function (x) { return within(x.expense_date); }) : state.ledger.expenses;
-    var incs = (all ? state.allIncome.filter(function (x) { return within(x.income_date); }) : state.ledger.income).filter(function (x) { return !isRent(x); });   // rent goes to bar profit
+    var incs = all ? state.allIncome.filter(function (x) { return within(x.income_date); }) : state.ledger.income;
     var goods = (state.bk.goods || []).filter(function (g) { return within(g.goods_date); });
     var sales = sum(reps, "sales_value"), gp = sum(reps, "gross_profit"), cost = sum(reps, "cost_value");
     var inc = sum(incs), exp = sum(exps), net = gp + inc - exp, units = sum(reps, "units_sold"), missing = sum(reps, "missing_costs");
@@ -3372,12 +3367,12 @@
     $("k-net-s").textContent = inc ? "Gross profit + " + inr.format(inc) + " other income − expenses" : "Gross profit − expenses";
     $("k-net").className = "v " + (net >= 0 ? "pos" : "neg");
     // Bar counter: selling value of goods given to the bar rep minus what they cost from the vendors
-    var bSell = goods.reduce(function (a, g) { return a + g.qty * g.sell_price; }, 0), bCost = goods.reduce(function (a, g) { return a + g.qty * g.cost_price; }, 0), rent = barRent(all), bar = bSell - bCost + rent;
+    var bSell = goods.reduce(function (a, g) { return a + g.qty * g.sell_price; }, 0), bCost = goods.reduce(function (a, g) { return a + g.qty * g.cost_price; }, 0), bar = bSell - bCost;
     $("k-oi").textContent = inr.format(inc); $("k-oi").className = "v" + (inc > 0 ? " pos" : "");
     $("k-oi-s").textContent = incs.length ? incs.length + " entr" + (incs.length === 1 ? "y" : "ies") + (all && nm > 1 ? " · avg " + inr.format(inc / nm) + "/month" : "") : "None " + (all ? "recorded yet" : "this month");
     var tot = net + bar;
     $("k-tot").textContent = inr.format(tot); $("k-tot").className = "v " + (tot >= 0 ? "pos" : "neg");
-    $("k-tot-s").textContent = "Shop " + inr.format(net) + " + bar counter " + inr.format(bar) + (rent ? " (incl. rent " + inr.format(rent) + ")" : "") + (sales + bSell ? " · " + pct(tot, sales + bSell) + " of all sales" : "") + (all && nm > 1 ? " · avg " + inr.format(tot / nm) + "/month" : "");
+    $("k-tot-s").textContent = "Shop " + inr.format(net) + " + bar counter " + inr.format(bar) + (sales + bSell ? " · " + pct(tot, sales + bSell) + " of all sales" : "") + (all && nm > 1 ? " · avg " + inr.format(tot / nm) + "/month" : "");
     // Purchases: what the stock received cost (Stock In × cost price, from the daily Excel)
     var buy = sum(reps, "stock_in_cost"), buyUnits = sum(reps, "units_in");
     var buyDays = reps.filter(function (x) { return Number(x.units_in || 0) > 0; }).length;
@@ -6745,7 +6740,6 @@
       if (fd.type === "sourcepick") { payload[fd.name] = pickedSource($("f-" + fd.name).closest(".src-pick")); return; }
       var v = $("f-" + fd.name).value;
       payload[fd.name] = fd.type === "number" ? (v === "" ? 0 : Number(v)) : String(v).trim();
-      if (fd.type === "month" && !payload[fd.name]) payload[fd.name] = null;
     });
     if (!(payload.amount > 0)) { toast("Enter an amount above zero."); return; }
     var btn = e.target.querySelector(".primary"); btn.disabled = true;
