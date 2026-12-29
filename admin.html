@@ -1494,7 +1494,7 @@
         </div>
         <p class="ux-sub" data-ux>Gold is revenue: goods at selling price, plus the rent for that month. Green is net profit (selling price minus cost, plus rent). From Nov 2026 the counter is rented out, so the month view shows the rent. Anything under the zero line is a loss.</p>
         <div class="perf-chart" id="bch-chart" aria-labelledby="bch-title"></div>
-        <div class="perf-key"><span><i class="ln" style="background:var(--gold)"></i>Revenue (goods at selling price)</span><span><i class="ln" style="background:#7fcf9a"></i>Net profit (selling − cost)</span></div>
+        <div class="perf-key"><span><i class="ln" style="background:var(--gold)"></i>Revenue (goods at selling price + rent)</span><span><i class="ln" style="background:#7fcf9a"></i>Net profit (selling − cost + rent)</span></div>
       </div>
 
       <!-- Representative account -->
@@ -2920,7 +2920,9 @@
       var dots = pts.map(function (p, i) { return '<circle cx="' + X(i).toFixed(1) + '" cy="' + Y(p[f]).toFixed(1) + '" r="' + (n > 20 ? 2 : 3.5) + '" fill="' + col + '"/>'; }).join("");
       return (n > 1 ? '<path d="M' + pts.map(function (p, i) { return X(i).toFixed(1) + " " + Y(p[f]).toFixed(1); }).join(" L") + '" fill="none" stroke="' + col + '" stroke-width="2.2" stroke-linejoin="round"/>' : "") + dots;
     };
-    $("bch-chart").innerHTML = '<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Bar counter revenue and net profit">' + g + line("rev", "var(--gold)") + line("pro", "#7fcf9a") + xl +
+    // month view: each month's net profit written above its point, so small months (rent only) still read clearly
+    var vl = day ? "" : pts.map(function (p, i) { return '<text x="' + X(i).toFixed(1) + '" y="' + (Y(p.pro) - 9).toFixed(1) + '" text-anchor="' + (i === 0 ? "start" : i === n - 1 ? "end" : "middle") + '" font-size="11" font-weight="600" fill="#7fcf9a">' + inr.format(p.pro) + "</text>"; }).join("");
+    $("bch-chart").innerHTML = '<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Bar counter revenue and net profit">' + g + line("rev", "var(--gold)") + line("pro", "#7fcf9a") + vl + xl +
       '<line class="hov" y1="' + T + '" y2="' + (T + ih) + '" x1="-10" x2="-10"/><rect class="hit" x="' + (L - 10) + '" y="' + T + '" width="' + (iw + 20) + '" height="' + ih + '" fill="transparent"/></svg><div class="perf-tip" hidden></div>';
     perfHover($("bch-chart"), W, pts.map(function (p, i) { return X(i); }), function (i) { var p = pts[i];
       return "<b>" + perfLabel(p.k, true) + "</b><div><span>Revenue</span><span>" + inr.format(p.rev) + "</span></div><div><span>Net profit</span><span>" + inr.format(p.pro) + "</span></div><div><span>Margin</span><span>" + (p.rev ? (100 * p.pro / p.rev).toFixed(1) + "%" : "–") + "</span></div>"; });
