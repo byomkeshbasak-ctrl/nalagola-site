@@ -6014,6 +6014,7 @@
     { name: "OC", brands: ["OC ELITE", "ICONIQ"] },
     { name: "Royal Green", brands: ["ROYAL GREEN"] },
     { name: "Millenium", brands: ["GURU", "MILLENIUM ROYAL"] },
+    { name: "Cosmos", brands: ["COSMOS FIFTY"], prefix: "COSMOS" },
     { name: "Magic Moments", brands: ["MAGIC MOMENT", "MAGIC MOMENT APPLE", "MAGIC MOMENT PINK", "MAGIC MOMENT JAMUN", "MAGIC MO LEMON", "MAGIC MOMENTS AAM PANNA"] }
   ];
   // The stock sheet spells some labels two ways; count them under one brand.
@@ -6026,12 +6027,12 @@
     "CAPTAIN": "Captain", "BAZIGAR": "Bazigar",
     "BUDWEISER MAGNUM": "Budweiser Magnum", "BUDWEISER PREM": "Budweiser Premium", "HAYWARDS 5000": "Haywards 5000", "HAYWARDS BOLD": "Haywards Bold",
     "SNOSKI": "Snoski", "SNOSKI APPLE": "Snoski Apple", "SNOSKI JAMUN": "Snoski Jamun",
-    "OC ELITE": "OC Elite", "ICONIQ": "Iconiq", "ROYAL GREEN": "Royal Green", "GURU": "Guru", "MILLENIUM ROYAL": "Millenium Royal",
+    "OC ELITE": "OC Elite", "ICONIQ": "Iconiq", "ROYAL GREEN": "Royal Green", "GURU": "Guru", "MILLENIUM ROYAL": "Millenium Royal", "COSMOS FIFTY": "Cosmos Fifty",
     "MAGIC MOMENT": "Magic Moments", "MAGIC MOMENT APPLE": "Magic Moments Green Apple", "MAGIC MOMENT PINK": "Magic Moments Pink", "MAGIC MOMENT JAMUN": "Magic Moments Jamun", "MAGIC MO LEMON": "Magic Moments Lemon", "MAGIC MOMENTS AAM PANNA": "Magic Moments Aam Panna" };
   var brandOf = function (name) { return cleanName(name).replace(/\s+[A-Z]+\s*\d+$/, ""); };
   var companyOf = function (name) {
     var b = coBrand(name);
-    for (var i = 0; i < COMPANIES.length; i++) if (COMPANIES[i].brands.indexOf(b) >= 0) return COMPANIES[i].name;
+    for (var i = 0; i < COMPANIES.length; i++) if (COMPANIES[i].brands.indexOf(b) >= 0 || (COMPANIES[i].prefix && b.indexOf(COMPANIES[i].prefix) === 0)) return COMPANIES[i].name;
     return null;
   };
   state.co = { company: null, lines: [], month: null };
@@ -6094,7 +6095,8 @@
     var bottles = list.reduce(function (a, x) { return a + x.bottles; }, 0);
     var html = '<div class="co-total"><div><div class="k">' + esc(cur) + ' · total</div><div class="v">' + fmtC(totals[cur]) + ' cases</div></div><div class="b">' + num.format(bottles) + " bottles</div></div>";
     html += '<div class="table-wrap"><table id="co-table"><thead><tr><th>Brand</th><th class="num">Bottles</th><th class="num">Cases</th></tr></thead><tbody>';
-    co.brands.forEach(function (b) {
+    var brs = co.brands.slice(); list.forEach(function (x) { if (brs.indexOf(x.brand) < 0) brs.push(x.brand); });   // brands caught by a prefix too
+    brs.forEach(function (b) {
       var items = list.filter(function (x) { return x.brand === b && x.bottles > 0; }).sort(function (a, c) { return a.size - c.size; });
       if (!items.length) return;
       var bb = items.reduce(function (a, x) { return a + x.bottles; }, 0), bc = items.reduce(function (a, x) { return a + x.cases; }, 0);
