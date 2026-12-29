@@ -172,6 +172,8 @@
   .inc-chip.mute { background: rgba(255, 255, 255, 0.05); color: var(--muted); }
   .inc-lock { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 0.85rem; }
   .inc-set { display: inline-flex; align-items: center; gap: 8px; }
+  .inc-un { font-size: 0.75rem; color: var(--muted); }
+  .inc-un:hover { color: var(--text); }
   .inc-ln { min-height: 34px; display: flex; align-items: center; justify-content: center; }
   .inc-ln + .inc-ln { border-top: 1px dashed rgba(255, 255, 255, 0.06); }
   table.inc-t.inc-main select { min-width: 110px; padding: 4px 6px; }
@@ -1209,7 +1211,7 @@
           <h2>Distributor incentives</h2>
           <label class="co-pick inc-pick">Company <select id="inc-company"></select></label>
         </div>
-        <p class="note">Incentives from Other income, matched to the month of lifting they pay for. A payment is put against the month before it was received. Pick the right month and click Lock; a locked month can't be changed.</p>
+        <p class="note">Incentives from Other income, matched to the month of lifting they pay for. A payment is put against the month before it was received. Pick the right month and click Lock; use unlock to correct a wrong one.</p>
         <div id="inc-body"><div class="empty">Loading…</div></div>
         <details class="inc-setup" id="inc-setup">
           <summary>Payer names <span class="muted" id="inc-setup-s"></span></summary>
@@ -6225,7 +6227,7 @@
         return o.join(""); };
       // each payment's lifting month: a dropdown and Lock until it's locked, then frozen
       var monCell = function (p) {
-        return p.moved ? '<span class="inc-lock" title="Locked">&#128274; ' + incMon(p.m) + "</span>"
+        return p.moved ? '<span class="inc-set"><span class="inc-lock" title="Locked">&#128274; ' + incMon(p.m) + '</span><button type="button" class="link-btn inc-un" data-incmun="' + p.id + '">unlock</button></span>'
           : '<span class="inc-set"><select class="inc-m" data-incm="' + p.id + '">' + opts(p.m) + '</select><button type="button" class="inc-btn" data-inclock="' + p.id + '">Lock</button></span>';
       };
       var unpaid = 0, totP = 0, totC = 0, totPc = 0, totB = 0, totCs = 0;
@@ -6258,6 +6260,13 @@
         if (r.error) { toast("Couldn't save: " + r.error.message); return; }
         I.alloc[id] = v; toast("Locked to " + incMon(v)); renderIncentives();
       }; });
+      $("inc-body").querySelectorAll("[data-incmun]").forEach(function (b3) { b3.onclick = async function () {
+        var id = this.dataset.incmun;
+        if (!confirm("Unlock this payment? Its lifting month goes back to the default (the month before it was received) until you lock it again.")) return;
+        var r = await sb.from("incentive_alloc").delete().eq("income_id", id);
+        if (r.error) { toast("Couldn't unlock: " + r.error.message); return; }
+        delete I.alloc[id]; toast("Unlocked"); renderIncentives();
+      }; });
     }
     // payer name setup: a name is locked once it's linked to a company
     var list = Object.keys(names).filter(Boolean).sort(function (a, b) { return a.localeCompare(b); });
@@ -6266,7 +6275,7 @@
     var coOpts = function () { return '<option value="">Not tracked</option>' + COMPANIES.map(function (c) { return c.name; }).sort().map(function (c) { return "<option>" + esc(c) + "</option>"; }).join(""); };
     $("inc-payers").innerHTML = '<div class="table-wrap"><table class="inc-t"><colgroup><col style="width:45%"><col style="width:15%"><col style="width:40%"></colgroup><thead><tr><th>Name in Other income</th><th class="num">Payments</th><th class="ctr">Company</th></tr></thead><tbody>' +
       list.map(function (n) {
-        var cell = I.payers[n] ? '<span class="inc-lock" title="Locked">&#128274; ' + esc(I.payers[n]) + "</span>" : '<select data-incp="' + esc(n) + '">' + coOpts() + "</select>";
+        var cell = I.payers[n] ? '<span class="inc-set"><span class="inc-lock" title="Locked">&#128274; ' + esc(I.payers[n]) + '</span><button type="button" class="link-btn inc-un" data-incpun="' + esc(n) + '">unlock</button></span>' : '<select data-incp="' + esc(n) + '">' + coOpts() + "</select>";
         return "<tr><td>" + esc(n) + '</td><td class="num">' + names[n] + '</td><td class="ctr">' + cell + "</td></tr>";
       }).join("") + "</tbody></table></div>";
     $("inc-payers").querySelectorAll("[data-incp]").forEach(function (s3) { s3.onchange = async function () {
@@ -6275,6 +6284,13 @@
       var r = await sb.from("incentive_payers").upsert({ payer: n, company: v, updated_at: new Date().toISOString() });
       if (r.error) { toast("Couldn't save: " + r.error.message); return; }
       I.payers[n] = v; I.company = v; toast(n + " linked to " + v); renderIncentives();
+    }; });
+    $("inc-payers").querySelectorAll("[data-incpun]").forEach(function (b4) { b4.onclick = async function () {
+      var n = this.dataset.incpun;
+      if (!confirm("Unlock \"" + n + "\"? Its payments stop counting until you link it to a company again.")) return;
+      var r = await sb.from("incentive_payers").delete().eq("payer", n);
+      if (r.error) { toast("Couldn't unlock: " + r.error.message); return; }
+      delete I.payers[n]; toast(n + " unlocked"); renderIncentives();
     }; });
   }
   $("inc-company").addEventListener("change", function () { state.inc.company = this.value; try { localStorage.setItem("inc-company", this.value); } catch (x) {} renderIncentives(); });
