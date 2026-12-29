@@ -841,7 +841,7 @@
   .topbar img { width: 38px; height: 38px; box-shadow: 0 0 0 1px var(--line-strong); }
   .topbar .title { font-family: var(--serif); font-size: 1.4rem; line-height: 1.1; white-space: nowrap; }
   .topbar .title small { font-family: var(--sans); text-transform: none; letter-spacing: 0.02em; font-size: 0.78rem; font-weight: 600; color: var(--gold); }
-  .month-pick { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 3px; gap: 2px; }
+  .month-pick { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 3px; gap: 2px; margin-left: 14px; }
   .month-pick .ghost { border: 0; min-width: 38px; font-size: 1.15rem; line-height: 1; padding: 6px 10px; }
   .month-pick input { border: 0; background: transparent; font-weight: 600; font-variant-numeric: tabular-nums; min-height: 36px; }
   .ux-nw-short { display: none; }
@@ -851,7 +851,7 @@
     .topbar img { grid-area: logo; width: 32px; height: 32px; }
     .topbar .title { grid-area: title; font-size: 1.15rem; overflow: hidden; text-overflow: ellipsis; }
     .topbar .spacer, .who { display: none; }
-    .month-pick { grid-area: month; justify-self: start; }
+    .month-pick { grid-area: month; justify-self: start; margin-left: 0; }
     .topbar .nav-btn { grid-area: nw; justify-self: end; display: inline-flex; align-items: center; font-size: 0.84rem; padding: 8px 12px; }
     .ux-nw-long { display: none; }
     .ux-nw-short { display: inline; }
@@ -1020,13 +1020,13 @@
     <div class="topbar-inner">
       <img src="logo.webp" alt="">
       <h1 class="title serif"><span class="ux-name">Nalagola CS Shop</span> <small>Accounts</small></h1>
-      <div class="spacer"></div>
       <div class="month-pick" role="group" aria-label="Month">
         <button class="ghost" id="prev-month" aria-label="Previous month">&lsaquo;</button>
         <input type="month" id="month" aria-label="Selected month">
         <button class="ghost" id="next-month" aria-label="Next month">&rsaquo;</button>
       </div>
-      <span class="who" id="who"></span>
+      <div class="spacer"></div>
+      <span class="who" id="who" hidden></span>
       <a class="ghost nav-btn" href="networth.html" aria-label="Personal Networth Tracker"><span class="ux-nw-long">Personal Networth Tracker</span><span class="ux-nw-short" aria-hidden="true" data-ux>Net worth</span></a>
       <button class="ghost" id="signout">Sign out</button>
     </div>
