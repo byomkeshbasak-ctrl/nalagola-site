@@ -172,6 +172,18 @@
   .inc-chip.mute { background: rgba(255, 255, 255, 0.05); color: var(--muted); }
   .inc-lock { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 0.85rem; }
   .inc-set { display: inline-flex; align-items: center; gap: 8px; }
+  table.inc-t tr.inc-row { cursor: pointer; }
+  .inc-car { display: inline-block; width: 14px; color: var(--muted); transition: transform .15s; }
+  tr.is-open .inc-car { transform: rotate(90deg); color: var(--gold, #c9a96e); }
+  table.inc-t tr.inc-det > td { background: rgba(0, 0, 0, 0.18) !important; padding: 6px 14px 16px; }
+  .inc-items { max-width: 620px; margin-left: 14px; }
+  .inc-items-h { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin: 6px 0 6px; }
+  table.inc-it { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  table.inc-it th { font-size: 0.7rem; color: var(--muted); font-weight: 600; text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+  table.inc-it td { padding: 6px 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.04); background: transparent !important; }
+  table.inc-it .num { text-align: right; }
+  table.inc-it tr.b td { font-weight: 700; }
+  table.inc-it tr.s td:first-child { padding-left: 26px; color: var(--muted); }
   .inc-un { font-size: 0.75rem; color: var(--muted); }
   .inc-un:hover { color: var(--text); }
   .inc-ln { min-height: 34px; display: flex; align-items: center; justify-content: center; }
@@ -6202,11 +6214,32 @@
       var mrp = Number(l.mrp), cat = savedCategory(l.item_name, mrp) || l.category || categoryOf(l.item_name), size = sizeOf(l), key = cleanName(l.item_name) + "|" + size;
       var cz = czCache[key] || (czCache[key] = caseSizeFor(cat, size, cleanName(l.item_name)));
       var per = cz.perBottle || cz.missing ? null : cz.n, m = l.report_date.slice(0, 7);
-      var x = (lift[co] = lift[co] || {}), y = (x[m] = x[m] || { cases: 0, bottles: 0, noSize: 0 });
+      var x = (lift[co] = lift[co] || {}), y = (x[m] = x[m] || { cases: 0, bottles: 0, noSize: 0, items: {} });
       y.bottles += Number(l.stock_in) || 0; if (per) y.cases += Number(l.stock_in) / per; else y.noSize += Number(l.stock_in) || 0;
+      var ik = cleanName(l.item_name), it = y.items[ik] || (y.items[ik] = { name: ik, brand: coBrand(l.item_name), size: size, per: per, bottles: 0 });
+      it.bottles += Number(l.stock_in) || 0;
     });
     state.inc.lift = lift; state.inc.loaded = true;
     renderIncentives();
+  }
+  // Item-wise lifting for one company in one month, grouped by brand like Cases ordered
+  function incItems(co, L, m) {
+    var C = COMPANIES.filter(function (c) { return c.name === co; })[0] || { brands: [] };
+    var items = Object.keys(L.items).map(function (k) { return L.items[k]; }).filter(function (x) { return x.bottles > 0; });
+    var brs = C.brands.slice(); items.forEach(function (x) { if (brs.indexOf(x.brand) < 0) brs.push(x.brand); });
+    var fc = function (n) { return Math.abs(n - Math.round(n)) < 0.005 ? num.format(Math.round(n)) : n.toFixed(1); };
+    var h = '<div class="inc-items"><div class="inc-items-h">' + esc(co) + " · " + incMon(m) + " lifting, item-wise</div>" +
+      '<table class="inc-it"><thead><tr><th>Brand</th><th class="num">Bottles</th><th class="num">Cases</th></tr></thead><tbody>';
+    brs.forEach(function (b) {
+      var its = items.filter(function (x) { return x.brand === b; }).sort(function (a, c) { return a.size - c.size; });
+      if (!its.length) return;
+      var bb = its.reduce(function (a, x) { return a + x.bottles; }, 0), bc = its.reduce(function (a, x) { return a + (x.per ? x.bottles / x.per : 0); }, 0);
+      h += '<tr class="b"><td>' + esc(b) + '</td><td class="num">' + num.format(bb) + '</td><td class="num">' + (bc ? fc(bc) : "–") + "</td></tr>";
+      its.forEach(function (x) {
+        h += '<tr class="s"><td>' + esc(x.name) + (x.per ? "" : ' <span class="warn-t">case size not set</span>') + '</td><td class="num">' + num.format(x.bottles) + '</td><td class="num">' + (x.per ? fc(x.bottles / x.per) : "–") + "</td></tr>";
+      });
+    });
+    return h + "</tbody></table></div>";
   }
   function renderIncentives() {
     var I = state.inc, names = {}; I.pay.forEach(function (p) { names[(p.source || "").trim()] = (names[(p.source || "").trim()] || 0) + 1; });
@@ -6244,11 +6277,14 @@
         if (!amt && c && !before && !open) unpaid++;
         totP += amt; if (amt && c) { totC += c; totPc += amt; }
         if (!before) { totB += L ? L.bottles : 0; totCs += c; }
-        return "<tr" + (!amt && c && !before && !open ? ' class="inc-due"' : "") + '><td class="inc-m1">' + incMon(m) + '</td><td class="num">' + (before ? "–" : num.format(L ? L.bottles : 0)) + '</td><td class="num">' + (before ? "–" : c ? fmtC(c) : "0") +
+        var canX = L && Object.keys(L.items).length;
+        return "<tr" + (canX ? ' class="inc-row' + (!amt && c && !before && !open ? " inc-due" : "") + (I.open === m ? " is-open" : "") + '" data-incx="' + m + '" tabindex="0" aria-expanded="' + (I.open === m) + '"' : (!amt && c && !before && !open ? ' class="inc-due"' : "")) +
+          '><td class="inc-m1">' + (canX ? '<span class="inc-car">▸</span>' : "") + incMon(m) + '</td><td class="num">' + (before ? "–" : num.format(L ? L.bottles : 0)) + '</td><td class="num">' + (before ? "–" : c ? fmtC(c) : "0") +
           (L && L.noSize ? ' <span class="warn-t" title="Bottles without a case size">+' + num.format(L.noSize) + " btl</span>" : "") +
           '</td><td class="num strong">' + (amt ? inr.format(amt) : "–") + '</td><td class="num">' + (amt && c ? inr2.format(amt / c) : "–") + '</td><td class="ctr">' +
           (got.length ? got.map(function (p) { return '<div class="inc-ln"' + (got.length > 1 ? ' title="' + esc(p.who) + " " + inr.format(p.amt) + '"' : "") + ">" + fmtDate(p.d) + "</div>"; }).join("") : "–") +
-          '</td><td class="ctr">' + (got.length ? got.map(function (p) { return '<div class="inc-ln">' + monCell(p) + "</div>"; }).join("") : "–") + '</td><td class="ctr">' + st + "</td></tr>";
+          '</td><td class="ctr">' + (got.length ? got.map(function (p) { return '<div class="inc-ln">' + monCell(p) + "</div>"; }).join("") : "–") + '</td><td class="ctr">' + st + "</td></tr>" +
+          (canX && I.open === m ? '<tr class="inc-det"><td colspan="8">' + incItems(cur, L, m) + "</td></tr>" : "");
       }).join("");
       var avg = totC ? totPc / totC : 0;
       var head = '<div class="inc-sum"><div><span>Received</span><b>' + inr.format(totP) + "</b></div><div><span>Average per case</span><b>" + (avg ? inr2.format(avg) : "–") + "</b></div><div><span>Months not paid</span><b" + (unpaid ? ' class="neg"' : "") + ">" + unpaid + "</b></div></div>";
@@ -6257,6 +6293,10 @@
         '</tbody><tfoot><tr><td>Total</td><td class="num">' + num.format(totB) + '</td><td class="num">' + fmtC(totCs) + '</td><td class="num">' + inr.format(totP) + '</td><td class="num">' + (avg ? inr2.format(avg) : "–") + "</td><td></td><td></td><td></td></tr></tfoot></table></div>";
       var t2 = pays.length ? "" : '<div class="empty">No payments from ' + esc(cur) + " yet.</div>";
       $("inc-body").innerHTML = head + t1 + t2;
+      $("inc-body").querySelectorAll("[data-incx]").forEach(function (r) {
+        var tog = function (e) { if (e.target.closest("select,button,a")) return; I.open = I.open === r.dataset.incx ? null : r.dataset.incx; renderIncentives(); };
+        r.addEventListener("click", tog); r.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tog(e); } });
+      });
       $("inc-body").querySelectorAll("[data-incm]").forEach(function (s2) { s2.onchange = function () { var p = pays.find(function (x) { return x.id === s2.dataset.incm; }); if (p) p.pick = s2.value; }; });
       $("inc-body").querySelectorAll("[data-inclock]").forEach(function (b2) { b2.onclick = async function () {
         var id = this.dataset.inclock, v = $("inc-body").querySelector('[data-incm="' + id + '"]').value;
