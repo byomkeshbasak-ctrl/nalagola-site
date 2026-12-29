@@ -7136,10 +7136,20 @@
     return null;
   }
 
+  // ICICI card statements print the real amounts in a font whose letters draw digits (Q=0, H=1, I=2 … P=9, so "HPP.QQ" is
+  // 199.00) and hide a different, wrong figure in plain digits underneath. When a line has a coded amount, the plain amounts
+  // on it are dropped and the coded ones are read instead.
+  var SCR_RE = /`?(?<![A-Za-z])([H-Q]{1,3}(?:,[H-Q]{2,3})*\.[H-Q]{2})(?![A-Za-z])/g, SCR_D = { Q: 0, H: 1, I: 2, J: 3, K: 4, L: 5, M: 6, N: 7, O: 8, P: 9 };
+  function unscramble(line) {
+    if (!new RegExp(SCR_RE.source).test(line)) return line;
+    return line.replace(/(^|\s)[\d,]+\.\d{2}(\s+(cr|dr))?(?=\s|$)/gi, " ")
+      .replace(SCR_RE, function (m, t) { return t.replace(/[H-Q]/g, function (c) { return SCR_D[c]; }); }).replace(/\s+/g, " ").trim();
+  }
   // Turn text lines into transactions: date, description, amount, running balance and any Cr/Dr marker
   function rawRows(lines, kind) {
     var rows = [], open = null, cont = 9, AMT = /\d[\d,]*\.\d{2}/g;
     lines.forEach(function (line) {
+      if (kind === "card") line = unscramble(line);
       if (open === null && /opening balance|balance b\/?f|brought forward/i.test(line)) { var oa = line.match(AMT); if (oa) open = toNum(oa[oa.length - 1]); }
       var dm = DATE_RE.exec(line), date = dm && dm.index <= 15 ? dateISO(dm) : null;
       if (!date) { // a narration that wrapped onto the next line
@@ -7157,8 +7167,6 @@
         if (!toNum(txn[0]) && amts.length >= 3) txn = amts[amts.length - 3];
       }
       var tail = line.slice(txn.index + txn[0].length).trim(), before = line.slice(0, txn.index).trim();
-      // amounts printed in a scrambled font (e.g. "HPP.QQ" for 165.83) after the real one are left out
-      if (kind === "card") tail = tail.replace(/(^|\s)`?[A-Z]{1,3}(,[A-Z]{2,3})*\.[A-Z]{2}(?=\s|$)/g, " ").replace(/\s+/g, " ").trim();
       if (kind === "card" && tail.length > 4 && !/^(cr|dr)\b/i.test(tail)) { cont = 9; return; }
       var amt = toNum(txn[0]); if (!(amt > 0)) { cont = 9; return; }
       var mark = null;
