@@ -117,6 +117,13 @@
   .book tr.mrow { cursor: pointer; }
   .book tr.mrow:hover td { background: rgba(217, 178, 111, 0.05); }
   .book tr.mrow.open td { color: var(--gold); }
+  tr.ln-int > td { background: rgba(0, 0, 0, 0.16); padding: 12px 16px 14px !important; }
+  .ln-int-h { margin-bottom: 8px; font-size: 0.86rem; color: var(--muted); }
+  .ln-int-h b { color: var(--text); }
+  table.ln-int-t { width: 100%; max-width: 820px; border-collapse: collapse; font-size: 0.84rem; font-variant-numeric: tabular-nums; }
+  table.ln-int-t th { text-align: left; font-size: 0.72rem; color: var(--muted); font-weight: 600; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+  table.ln-int-t td { padding: 7px 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.04); }
+  table.ln-int-t .num { text-align: right; }
   .tr-name { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; text-align: left; }
   .tr-name:hover { color: var(--gold); }
   .book tr.tm-tx td { font-size: 0.86rem; } .book tr.tm-tx td small { display: block; color: var(--muted); }
@@ -6172,7 +6179,7 @@
         ["Gain", function (i) { if (!i.invested) return "–"; var g = itemValue(i) - i.invested; return '<span class="' + (g >= 0 ? "pos" : "neg") + '">' + inr.format(g) + "</span>"; }, 1]] },
     loans: { kinds: ["loan_given", "loan_taken"], word: "loan", fields: [["kind", "Type", "kind", [["loan_given", "Money I lent (asset)"], ["loan_taken", "Money I owe (liability)"]]], ["name", "Person / lender", "text"], ["institution", "Purpose", "text"],
       ["invested", "Original amount (₹)", "money"], ["value", "Outstanding now (₹)", "money"], ["as_of", "Outstanding as of", "date"], ["start", "Given / taken on", "date", "d"], ["rate", "Interest rate (%)", "num", "d"], ["emi", "EMI / instalment (₹)", "money", "d"], ["due", "Due by", "date", "d"]],
-      cols: [["Type", function (i) { return i.kind === "loan_given" ? '<span class="pos">Lent</span>' : '<span class="neg">Owe</span>'; }], ["Person / lender", function (i) { return esc(i.name) + "<small>" + esc(i.institution || "") + "</small>"; }],
+      cols: [["Type", function (i) { var o = oth.lOpen[i.id]; return '<button type="button" class="tr-name" data-lnopen="' + i.id + '" aria-expanded="' + !!o + '"><span class="caret">' + (o ? "▾" : "▸") + "</span> " + (i.kind === "loan_given" ? '<span class="pos">Lent</span>' : '<span class="neg">Owe</span>') + "</button>"; }], ["Person / lender", function (i) { return esc(i.name) + "<small>" + esc(i.institution || "") + "</small>"; }],
         ["Original", function (i) { return i.invested ? inr.format(i.invested) : "–"; }, 1], ["Rate", function (i) { return i.details.rate ? i.details.rate + "%" : "–"; }, 1], ["EMI", function (i) { return money(i.details.emi); }, 1],
         ["Due by", function (i) { return dt(i.details.due); }], ["Outstanding", function (i) { return '<b class="' + (i.kind === "loan_taken" ? "neg" : "") + '">' + inr.format(itemValue(i)) + "</b>"; }, 1]] },
     insurance: { kinds: ["insurance"], word: "policy", fields: [["name", "Policy", "text", "e.g. Term plan"], ["institution", "Insurer", "text"], ["type", "Type", "select", ["Term", "Health", "Endowment / money-back", "ULIP", "Vehicle", "Other"], "d"],
@@ -6195,7 +6202,7 @@
     if (!d) return "–"; var n = daysTo(d);
     return fmtDate(d) + (n < 0 ? ' <span class="pill over">overdue</span>' : n <= 30 ? ' <span class="pill due">in ' + n + " days</span>" : "");
   }
-  oth.editing = {}; oth.tOpen = {};
+  oth.editing = {}; oth.tOpen = {}; oth.lOpen = {};
   // Month by month, like the bank statements: opening, money in, money out, closing; a month opens to its entries
   oth.tmOpen = oth.tmOpen || {};
   function tradingLedger(i, span) {
@@ -6220,7 +6227,55 @@
     }).join("");
     return '<tr class="sub-row"><td colspan="' + span + '"><div class="table-wrap book"><table class="sub-table"><thead><tr><th>Month</th><th class="num">Opening</th><th class="num">In</th><th class="num">Out</th><th class="num">Closing</th></tr></thead><tbody>' + body + "</tbody></table></div></td></tr>";
   }
+  // Interest on a loan, month by month: Interest entries in Income are matched to the loan by its name in the note,
+  // else by the monthly amount (EMI, or original × rate ÷ 12), from the month after it was given.
+  function loanIncomes() {
+    var used = {}, out = {};
+    var loans = (oth.items || []).filter(function (i) { return /^loan_/.test(i.kind); }).sort(function (a, b) { return String(a.created_at).localeCompare(String(b.created_at)); });
+    var ints = (state.income || []).filter(function (x) { return /interest/i.test(x.category || ""); });
+    [true, false].forEach(function (byName) {
+      loans.forEach(function (l) {
+        var d = l.details || {}, exp = Number(d.emi) || (Number(l.invested) * Number(d.rate) / 1200) || 0, start = d.start || "";
+        out[l.id] = out[l.id] || [];
+        ints.forEach(function (x) {
+          if (used[x.id] || (start && x.inc_date <= start)) return;
+          var hit = byName ? (x.note && l.name && x.note.toLowerCase().indexOf(l.name.toLowerCase()) >= 0) : (exp && Math.abs(Number(x.amount) - exp) < 1);
+          if (hit) { used[x.id] = 1; out[l.id].push(x); }
+        });
+      });
+    });
+    return out;
+  }
+  function loanInterest(l, span) {
+    var d = l.details || {}, exp = Number(d.emi) || (Number(l.invested) * Number(d.rate) / 1200) || 0, got = loanIncomes()[l.id] || [];
+    var start = d.start || (got[0] && got[0].inc_date) || todayISO(), day = Number(start.slice(8, 10)) || 1;
+    var recFrom = state.accounts.reduce(function (m, a) { return a.opening_date && (!m || a.opening_date < m) ? a.opening_date : m; }, "");
+    var ym = function (x) { return x.slice(0, 7); }, months = [], cur = new Date(start.slice(0, 7) + "-01T00:00:00");
+    cur.setMonth(cur.getMonth() + 1);
+    var endM = todayISO().slice(0, 7);
+    got.forEach(function (x) { if (ym(x.inc_date) > endM) endM = ym(x.inc_date); });
+    while (true) { var m = cur.getFullYear() + "-" + String(cur.getMonth() + 1).padStart(2, "0"); if (m > endM) break; months.push(m); cur.setMonth(cur.getMonth() + 1); }
+    var tot = 0, nRec = 0;
+    var rows = months.slice().reverse().map(function (m) {
+      var xs = got.filter(function (x) { return ym(x.inc_date) === m; }), amt = xs.reduce(function (a, x) { return a + Number(x.amount); }, 0);
+      tot += amt; if (amt) nRec++;
+      var dueD = m + "-" + String(Math.min(day, 28)).padStart(2, "0"), st;
+      if (amt >= exp - 1 && amt) st = '<span class="pos">Received</span>';
+      else if (amt) st = '<span style="color:#e9c26a">Short by ' + inr.format(exp - amt) + "</span>";
+      else if (recFrom && m < recFrom.slice(0, 7)) st = '<span class="muted">Before records</span>';
+      else if (dueD > todayISO()) st = '<span class="muted">Due ' + fmtDate(dueD) + "</span>";
+      else st = '<span class="neg">Not received</span>';
+      return "<tr><td>" + new Date(m + "-01T00:00:00").toLocaleDateString("en-IN", { month: "short", year: "numeric" }) + '</td><td class="num">' + (exp ? inr.format(exp) : "–") + '</td><td class="num">' + (amt ? "<b>" + inr.format(amt) + "</b>" : "–") +
+        "</td><td>" + (xs.length ? xs.map(function (x) { return fmtDate(x.inc_date); }).join(", ") : "–") + "</td><td>" + (xs.length ? xs.map(function (x) { return esc(acctName(x.received_into)); }).filter(function (v, i, a) { return a.indexOf(v) === i; }).join(", ") : "–") + "</td><td>" + st + "</td></tr>";
+    }).join("");
+    var head = '<div class="ln-int-h"><b>Interest ' + (l.kind === "loan_taken" ? "paid" : "earned") + "</b> · " + inr.format(tot) + " over " + nRec + " month" + (nRec === 1 ? "" : "s") +
+      (exp ? " · expected " + inr.format(exp) + " a month" + (d.rate ? " (" + d.rate + "% a year)" : "") : "") + "</div>";
+    return '<tr class="bf ln-int"><td colspan="' + span + '">' + head + (months.length ? '<table class="ln-int-t"><thead><tr><th>Month</th><th class="num">Expected</th><th class="num">Received</th><th>Received on</th><th>Into</th><th>Status</th></tr></thead><tbody>' + rows + "</tbody></table>" : '<div class="muted">No months yet.</div>') +
+      '<div class="hint">Taken from Interest entries in Income: one with "' + esc(l.name) + '" in its note, or for ' + (exp ? inr.format(exp) : "the monthly amount") + ". Add the name to an entry's note if it isn't picked up.</div></td></tr>";
+  }
   document.addEventListener("click", function (e) {
+    var lb = e.target.closest && e.target.closest("[data-lnopen]");
+    if (lb) { var lid = lb.getAttribute("data-lnopen"); oth.lOpen[lid] = !oth.lOpen[lid]; renderItems("loans"); return; }
     var b = e.target.closest && e.target.closest("[data-tmov]");
     if (b) { var id = b.getAttribute("data-tmov"); oth.tOpen[id] = !oth.tOpen[id]; renderItems("trading"); return; }
     var m = e.target.closest && e.target.closest("tr[data-tmkey]");
@@ -6262,7 +6317,8 @@
         return "<tr>" + c.cols.map(function (x) { return "<td" + (x[2] ? ' class="num"' : ' class="fn"') + ">" + x[1](i) + "</td>"; }).join("") +
           '<td class="actions-c"><button class="icon-btn" type="button" data-itemedit="' + i.id + '">Edit</button><button class="icon-btn del" type="button" data-itemdel="' + i.id + '">Delete</button></td></tr>' +
           (i.notes ? '<tr class="bf inote"><td colspan="' + (c.cols.length + 1) + '">' + esc(i.notes) + "</td></tr>" : "") +
-          (tab === "trading" && oth.tOpen[i.id] ? tradingLedger(i, c.cols.length + 1) : "");
+          (tab === "trading" && oth.tOpen[i.id] ? tradingLedger(i, c.cols.length + 1) : "") +
+          (tab === "loans" && oth.lOpen[i.id] ? loanInterest(i, c.cols.length + 1) : "");
       }).join("") + "</tbody>" : '<tbody><tr><td class="empty">Nothing added yet. Use the button above to add one.</td></tr></tbody>';
     $(tab + "-note").textContent = tab === "gold" ? "Gold value moves with the 24k rate every day; 22k is counted at 22/24 and 18k at 18/24 of it." :
       tab === "epf" ? "Months in italics are estimated: each month's contribution is added on the 20th of the next month, with interest at the PF rate. When the statement arrives, enter that month's real figures in the last line and the estimate is replaced." :
