@@ -2288,7 +2288,19 @@
       if (l.report_date >= x.last) { x.last = l.report_date; x.close = Number(l.closing_stock) || 0; }
     });
     R.mv = mv; var dl = Object.keys(days).sort(); R.d0 = dl[0] || null; R.d1 = dl[dl.length - 1] || null;
-    $("ir-s").textContent = r.error ? "Couldn't load: " + r.error.message : dl.length ? dl.length + " day" + (dl.length > 1 ? "s" : "") + " of reports, " + fmtDate(R.d0) + " to " + fmtDate(R.d1) : "No stock reports in this period";
+    var msg = r.error ? "Couldn't load: " + r.error.message : dl.length ? dl.length + " day" + (dl.length > 1 ? "s" : "") + " of reports, " + fmtDate(R.d0) + " to " + fmtDate(R.d1) : "";
+    // No report in the period yet (today's not uploaded, say): stock stood still, so opening and closing are the last report before it
+    if (!r.error && !dl.length) {
+      var pr = await sb.from("stock_report_lines").select("report_date").lt("report_date", R.from).order("report_date", { ascending: false }).limit(1);
+      var pd = pr.data && pr.data[0] && pr.data[0].report_date;
+      if (pd) {
+        var pl = await fetchAll(function () { return sb.from("stock_report_lines").select("item_name,mrp,closing_stock").eq("report_date", pd); });
+        if (R.tag !== tag) return;
+        (pl.data || []).forEach(function (l) { var k = normKey(l.item_name) + "|" + Number(l.mrp), c = Number(l.closing_stock) || 0, x = mv[k] || (mv[k] = { open: 0, inn: 0, out: 0, close: 0 }); x.open += c; x.close += c; });
+        msg = "No stock report in this period yet, so opening and closing are from " + fmtDate(pd) + "'s report";
+      } else msg = "No stock reports in this period";
+    }
+    $("ir-s").textContent = msg;
     renderItems();
   }
 
