@@ -4594,8 +4594,9 @@
   // Exact item name as in the stock report; other sizes of the same brand still go by the case.
   var PER_BOTTLE_ITEMS = ["OAKSMITH GOLD W 375", "OAKSMITH GOLD W 750", "ANTIQUITY BLUE W 375", "ANTIQUITY BLUE W 750", "BP RESERVE W 375", "BP RESERVE W 750"];
   function caseSizeFor(cat, size, name) {
-    if (cat === "Overseas Spirits" || PER_BOTTLE_ITEMS.indexOf(cleanName(name)) >= 0) return { n: 1, perBottle: true };
     var k = indKind(cat), c = state.ind.cases;
+    // Ordered by the bottle, but the bottles still come in a standard case (750 ml: 12, 375 ml: 24 …): packN counts cases lifted
+    if (cat === "Overseas Spirits" || PER_BOTTLE_ITEMS.indexOf(cleanName(name)) >= 0) return { n: 1, perBottle: true, packN: c["spirits:" + size] || IND_DEFAULT_CASES["spirits:" + size] || null };
     // Country spirits use their own size if set, otherwise the spirits one
     var n = c[k + ":" + size] || (k === "country" ? c["spirits:" + size] : null) || c[(k === "beer" ? "spirits" : "beer") + ":" + size];
     return n ? { n: n } : { n: 1, missing: true };
@@ -6311,7 +6312,7 @@
       var co = companyOf(l.item_name); if (!co) return;
       var mrp = Number(l.mrp), cat = savedCategory(l.item_name, mrp) || l.category || categoryOf(l.item_name), size = sizeOf(l), key = cleanName(l.item_name) + "|" + size;
       var cz = czCache[key] || (czCache[key] = caseSizeFor(cat, size, cleanName(l.item_name)));
-      var per = cz.perBottle || cz.missing ? null : cz.n, m = l.report_date.slice(0, 7);
+      var per = cz.perBottle ? cz.packN || null : cz.missing ? null : cz.n, m = l.report_date.slice(0, 7);
       var x = (lift[co] = lift[co] || {}), y = (x[m] = x[m] || { cases: 0, bottles: 0, noSize: 0, items: {} });
       y.bottles += Number(l.stock_in) || 0; if (per) y.cases += Number(l.stock_in) / per; else y.noSize += Number(l.stock_in) || 0;
       var ik = cleanName(l.item_name), it = y.items[ik] || (y.items[ik] = { name: ik, brand: coBrand(l.item_name), size: size, per: per, bottles: 0 });
