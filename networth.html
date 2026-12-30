@@ -1222,7 +1222,7 @@
             <span class="ct-key"><i style="background:var(--gold)"></i>Value at month end <i style="background:var(--muted)"></i>Bought for</span>
             <div class="seg" id="gold-range" role="group" aria-label="Period"><button type="button" data-r="12" aria-pressed="true">1Y</button><button type="button" data-r="36" aria-pressed="false">3Y</button><button type="button" data-r="60" aria-pressed="false">5Y</button><button type="button" data-r="0" aria-pressed="false">All</button></div>
           </div>
-          <div id="gold-chart"></div>
+          <div id="gold-chart" style="width:100%"></div>
           <p class="mf-note" id="gold-chart-s"></p>
         </div>
         </section>
@@ -6040,23 +6040,53 @@
     if (pts.length) { var lp = pts[pts.length - 1]; if (lp.m === todayISO().slice(0, 7)) { lp.v = items.reduce(function (x, i) { return x + itemValue(i); }, 0); lp.rate = rate; } }
     if (goldHist.range) pts = pts.slice(-(goldHist.range + 1));
     if (pts.length < 2) { w.hidden = true; return; }
-    var W = 1100, H = 280, L = 78, R = 16, T = 16, B = 30, n = pts.length;
+    // Same look as the Business capital chart: drawn at the box's real width, soft gold fill, end label, hover card
+    var W = Math.max(320, Math.round(box.clientWidth || 1000)), H = W < 640 ? 240 : 300, L = 64, R = 18, T = 18, B = 30, n = pts.length;
+    var lk = function (v) { var a2 = Math.abs(v); return "₹" + (a2 >= 1e7 ? (a2 / 1e7).toFixed(2) + " Cr" : (a2 / 1e5).toFixed(a2 >= 1e6 ? 1 : 2) + " L"); };
     var vals = pts.map(function (p) { return p.v; }).concat(pts.map(function (p) { return p.cost; }));
-    var mx = Math.max.apply(null, vals), mn = Math.min.apply(null, vals), pad = (mx - mn) * 0.08 || mx * 0.05; mx += pad; mn = Math.max(0, mn - pad);
+    var mx = Math.max.apply(null, vals), mn = Math.min.apply(null, vals), pad = (mx - mn) * 0.1 || mx * 0.05 || 1; mx += pad; mn = Math.max(0, mn - pad);
     var X = function (i) { return L + (W - L - R) * i / (n - 1); }, Y = function (v) { return T + (H - T - B) * (1 - (v - mn) / (mx - mn)); };
-    var g = ""; for (var j = 0; j <= 4; j++) { var gv = mn + (mx - mn) * j / 4; g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(gv) + '" y2="' + Y(gv) + '" stroke="var(--line)"/><text x="' + (L - 8) + '" y="' + (Y(gv) + 4) + '" text-anchor="end" font-size="11" fill="var(--muted)">' + inr.format(gv) + "</text>"; }
+    var g = ""; for (var j = 0; j <= 4; j++) { var gv = mn + (mx - mn) * j / 4, gy = Y(gv).toFixed(1); g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + gy + '" y2="' + gy + '" stroke="var(--line)" stroke-opacity="' + (j ? 0.55 : 1) + '"/><text x="' + (L - 10) + '" y="' + (Number(gy) + 4) + '" text-anchor="end" class="bc-ax">' + lk(gv) + "</text>"; }
     var mlab = function (m) { var p = m.split("-"); return new Date(+p[0], +p[1] - 1, 1).toLocaleDateString("en-IN", { month: "short", year: "2-digit" }); };
-    var step = Math.max(1, Math.ceil(n / 12)), xl = "";
-    pts.forEach(function (p, i) { if ((i % step === 0 && n - 1 - i >= Math.max(2, step * 0.6)) || i === n - 1) xl += '<text x="' + X(i) + '" y="' + (H - 8) + '" text-anchor="' + (i === n - 1 ? "end" : i === 0 ? "start" : "middle") + '" font-size="11" fill="var(--muted)">' + mlab(p.m) + "</text>"; });
-    var line = function (key, col, wd, dash) { return '<path d="' + pts.map(function (p, i) { return (i ? "L" : "M") + X(i).toFixed(1) + " " + Y(p[key]).toFixed(1); }).join(" ") + '" fill="none" stroke="' + col + '" stroke-width="' + wd + '"' + (dash ? ' stroke-dasharray="4 4"' : "") + "/>"; };
-    var dots = pts.map(function (p, i) { return '<circle cx="' + X(i).toFixed(1) + '" cy="' + Y(p.v).toFixed(1) + '" r="' + (n > 40 ? 2 : 3.5) + '" fill="var(--gold)"><title>' + mlab(p.m) + ": " + inr.format(p.v) + " (24k ₹" + Math.round(p.rate).toLocaleString("en-IN") + "/g)</title></circle>"; }).join("");
-    var lp2 = pts[n - 1], fp = pts[0];
-    box.innerHTML = '<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Gold value at each month end">' + g + line("cost", "var(--muted)", 1.4, true) + line("v", "var(--gold)", 2.2) + dots + xl +
-      '<text x="' + (W - R) + '" y="' + (Y(lp2.v) - 8).toFixed(1) + '" text-anchor="end" font-size="11" fill="var(--gold)">' + inr.format(lp2.v) + "</text></svg>";
-    var ch = lp2.v - fp.v, prev = pts[n - 2];
-    $("gold-chart-s").textContent = "This month " + (lp2.v - prev.v >= 0 ? "up " : "down ") + inr.format(Math.abs(lp2.v - prev.v)) + " on last month · " + (ch >= 0 ? "up " : "down ") + inr.format(Math.abs(ch)) + " since " + mlab(fp.m) +
+    var mlong = function (m) { var p = m.split("-"); return new Date(+p[0], +p[1] - 1, 1).toLocaleDateString("en-IN", { month: "long", year: "numeric" }); };
+    var ticks = Math.max(2, Math.min(n - 1, Math.floor((W - L - R) / 90))), xl = "", seen = {};
+    for (var k2 = 0; k2 <= ticks; k2++) { var ii = Math.round((n - 1) * k2 / ticks); if (seen[ii]) continue; seen[ii] = 1;
+      xl += '<text x="' + X(ii).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="' + (ii === 0 ? "start" : ii === n - 1 ? "end" : "middle") + '" class="bc-ax">' + mlab(pts[ii].m) + "</text>"; }
+    var path = function (key) { return pts.map(function (p, i) { return (i ? "L" : "M") + X(i).toFixed(1) + " " + Y(p[key]).toFixed(1); }).join(" "); };
+    var vp = path("v"), base = Y(mn).toFixed(1), area = vp + " L" + X(n - 1).toFixed(1) + " " + base + " L" + X(0).toFixed(1) + " " + base + " Z";
+    var lp2 = pts[n - 1], fp = pts[0], lx = X(n - 1), ly = Y(lp2.v), lab = lk(lp2.v), lw = lab.length * 7 + 16;
+    box.innerHTML = '<div class="bc-wrap"><svg viewBox="0 0 ' + W + " " + H + '" width="' + W + '" height="' + H + '" role="img" aria-label="Gold value at each month end">' +
+      '<defs><linearGradient id="gd-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--gold)" stop-opacity=".28"/><stop offset="1" stop-color="var(--gold)" stop-opacity="0"/></linearGradient></defs>' +
+      g + '<path d="' + area + '" fill="url(#gd-fill)"/>' +
+      '<path d="' + path("cost") + '" fill="none" stroke="var(--muted)" stroke-opacity=".7" stroke-width="1.3" stroke-dasharray="4 4"/>' +
+      '<path d="' + vp + '" fill="none" stroke="var(--gold)" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>' + xl +
+      '<circle cx="' + lx.toFixed(1) + '" cy="' + ly.toFixed(1) + '" r="4.5" fill="var(--gold)" stroke="var(--card, #1d1b19)" stroke-width="2"/>' +
+      '<g class="bc-last"><rect x="' + (W - R - lw).toFixed(1) + '" y="' + (ly - 30).toFixed(1) + '" width="' + lw + '" height="20" rx="10"/><text x="' + (W - R - lw / 2).toFixed(1) + '" y="' + (ly - 16).toFixed(1) + '" text-anchor="middle">' + lab + "</text></g>" +
+      '<g class="bc-hov" visibility="hidden"><line class="bc-vl" y1="' + T + '" y2="' + (H - B) + '"/><circle class="bc-ds" r="3.5"/><circle class="bc-dv" r="5"/></g>' +
+      '<rect class="bc-hit" x="' + L + '" y="' + T + '" width="' + (W - L - R) + '" height="' + (H - T - B) + '" fill="transparent"/></svg><div class="bc-tip" hidden></div></div>';
+    var svg = box.querySelector("svg"), hov = svg.querySelector(".bc-hov"), vl = hov.querySelector(".bc-vl"), dv = hov.querySelector(".bc-dv"), ds = hov.querySelector(".bc-ds"), tip = box.querySelector(".bc-tip"), hit = svg.querySelector(".bc-hit");
+    var show = function (cx) {
+      var i = Math.max(0, Math.min(n - 1, Math.round((cx - L) / (W - L - R) * (n - 1)))), p = pts[i], px = X(i), prev = i ? pts[i - 1] : null, ch = prev ? p.v - prev.v : null, gain = p.v - p.cost;
+      hov.setAttribute("visibility", "visible"); vl.setAttribute("x1", px); vl.setAttribute("x2", px); dv.setAttribute("cx", px); dv.setAttribute("cy", Y(p.v)); ds.setAttribute("cx", px); ds.setAttribute("cy", Y(p.cost));
+      tip.innerHTML = '<div class="d">' + mlong(p.m) + (i === n - 1 && p.m === todayISO().slice(0, 7) ? " · today" : " · month end") + '</div><div class="v">' + inr.format(p.v) + "</div>" +
+        (ch != null ? '<div class="c ' + (ch >= 0 ? "pos" : "neg") + '">' + (ch >= 0 ? "▲ " : "▼ ") + inr.format(Math.abs(ch)) + " <span>vs " + mlab(prev.m) + "</span></div>" : "") +
+        '<div class="r"><i class="sw st"></i>Bought for<b>' + inr.format(p.cost) + "</b></div>" +
+        '<div class="r"><i class="sw"></i>Gain<b class="' + (gain >= 0 ? "pos" : "neg") + '">' + (gain >= 0 ? "+" : "−") + inr.format(Math.abs(gain)) + (p.cost ? " (" + (100 * gain / p.cost).toFixed(1) + "%)" : "") + "</b></div>" +
+        '<div class="r"><i class="sw"></i>24k rate<b>₹' + Math.round(p.rate).toLocaleString("en-IN") + "/g</b></div>";
+      tip.hidden = false;
+      var tw = tip.offsetWidth, left = px + 14 + tw > W ? px - 14 - tw : px + 14;
+      tip.style.left = Math.max(0, left) + "px"; tip.style.top = Math.max(0, Math.min(H - tip.offsetHeight, Y(p.v) - 40)) + "px";
+    };
+    hit.addEventListener("mousemove", function (e) { var r = svg.getBoundingClientRect(); show((e.clientX - r.left) * W / r.width); });
+    hit.addEventListener("touchstart", function (e) { var r = svg.getBoundingClientRect(); show((e.touches[0].clientX - r.left) * W / r.width); }, { passive: true });
+    hit.addEventListener("mouseleave", function () { hov.setAttribute("visibility", "hidden"); tip.hidden = true; });
+    var chg = lp2.v - fp.v, prev2 = pts[n - 2];
+    $("gold-chart-s").textContent = "This month " + (lp2.v - prev2.v >= 0 ? "up " : "down ") + inr.format(Math.abs(lp2.v - prev2.v)) + " on last month · " + (chg >= 0 ? "up " : "down ") + inr.format(Math.abs(chg)) + " since " + mlab(fp.m) +
       ". Month-end values use the Indian gold price (GOLDBEES ETF), scaled to today's 24k rate; each item counts from the month it was bought.";
   }
+  // redraw at the right width when the Gold section opens or the window is resized
+  $("pane-gold").addEventListener("toggle", function () { if (this.open) renderGoldChart(); });
+  var goldRz; window.addEventListener("resize", function () { clearTimeout(goldRz); goldRz = setTimeout(function () { if ($("pane-gold").open) renderGoldChart(); }, 150); });
   $("gold-range").addEventListener("click", function (e) {
     var b = e.target.closest("[data-r]"); if (!b) return;
     goldHist.range = Number(b.dataset.r);
