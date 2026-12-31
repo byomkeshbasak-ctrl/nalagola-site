@@ -4617,7 +4617,7 @@
       sb.from("bevco_indents").select("id,pickup,created_at,indent_no,items").in("status", OPEN_INDENT)
     ]);
     if (q[0].error) { toast("Couldn't load the stock for the indent: " + q[0].error.message); return; }
-    state.ind.inv = {}; (q[3].data || []).forEach(function (x) { state.ind.inv[x.item_name] = x; });
+    state.ind.inv = {}; (q[3].data || []).forEach(function (x) { state.ind.inv[x.item_name] = x; }); state.ind.invLoaded = true;
     state.ind.ord = {};
     (q[4].data || []).forEach(function (o) {
       if (o.pickup ? o.pickup <= latest : String(o.created_at).slice(0, 10) < latest) return;   // that day's report is already in
@@ -5666,6 +5666,8 @@
     done();
   });
   function showDraft() {
+    // a total left over from an earlier check means nothing once the invoice is empty (marked as ordered or cleared)
+    if (state.ind.invLoaded && !invRows().length && bvDraft()) { try { localStorage.removeItem("bv_draft"); } catch (e) {} }
     var dr = bvDraft(), el = $("inv-draft");
     if (!el) { el = document.createElement("span"); el.id = "inv-draft"; $("inv-n").after(el); }
     var fresh = dr && dr.sig === bvSig();
