@@ -498,6 +498,10 @@
   .bvb-pick { margin-top: 10px; }
   #bvo-t select { max-width: 380px; font-size: 0.8rem; padding: 4px 6px; }
   #bvo-t .send-any { display: flex; gap: 6px; align-items: center; font-size: 0.78rem; white-space: nowrap; }
+  .inv-diff { display: inline-block; margin-left: 10px; padding: 6px 12px; border-radius: 999px; font-size: 0.85rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .inv-diff.up { background: rgba(224, 106, 106, 0.16); color: var(--red, #e07a6f); border: 1px solid rgba(224, 106, 106, 0.45); }
+  .inv-diff.down { background: rgba(127, 207, 154, 0.14); color: var(--green, #7fcf9a); border: 1px solid rgba(127, 207, 154, 0.4); }
+  .inv-diff.ok { background: rgba(127, 207, 154, 0.12); color: var(--green, #7fcf9a); }
   .inv-draft { display: inline-block; margin-left: 14px; padding: 4px 12px; border: 1px solid var(--gold, #d9b26f); border-radius: 8px; font-weight: 600; color: var(--gold, #d9b26f); }
   .rec { margin: 14px 0; padding: 12px 14px; border: 1px solid var(--line, #3a342c); border-radius: 10px; }
   .rec h4 { margin: 0 0 4px; }
@@ -5674,6 +5678,22 @@
     el.className = "inv-draft" + (fresh ? "" : " stale");
     el.hidden = !(dr && dr.amount);
     el.textContent = dr && dr.amount ? "eBevco invoice " + inr2.format(dr.amount) + (fresh ? "" : " · invoice changed since, check again") : "";
+    // difference between eBevco's total and our Final invoice value for the same items
+    var de = $("inv-diff");
+    if (!de) { de = document.createElement("span"); de.id = "inv-diff"; el.after(de); }
+    de.hidden = true;
+    if (dr && dr.amount && fresh) {
+      var names = dr.items && dr.items.length ? dr.items : null, ours = 0, unk = 0;
+      invRows().forEach(function (r) { if (names && names.indexOf(r.name) < 0) return; if (r.value == null) unk++; else ours += r.value; });
+      var diff = Number(dr.amount) - ours;
+      if (!unk) {
+        de.hidden = false;
+        var same = Math.abs(diff) < 1;
+        de.className = "inv-diff " + (same ? "ok" : diff > 0 ? "up" : "down");
+        de.textContent = same ? "Matches the invoice" : (diff > 0 ? "eBevco " + inr2.format(diff) + " more" : "eBevco " + inr2.format(-diff) + " less") + " than the invoice (" + inr2.format(ours) + ")";
+        de.title = "eBevco total " + inr2.format(dr.amount) + " vs Final invoice " + inr2.format(ours) + (names && names.length < invRows().length ? " for the " + names.length + " items sent to eBevco" : "");
+      }
+    }
   }
   showDraft();
 
