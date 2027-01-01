@@ -1143,10 +1143,10 @@
         <div class="perf-chips" id="perf-chips" style="display:none"></div>
         <div class="perf-grid">
           <div class="perf-box">
-            <div class="perf-t" id="perf-rt">Average daily sales &amp; net profit <span>bars</span> · revenue <span>line</span></div>
-            <p class="ux-sub" data-ux>Blue bars are average sales a day and green bars net profit (shop + bar counter), both on the left axis. The gold line is revenue, on the right axis.</p>
+            <div class="perf-t" id="perf-rt">Revenue <span>bars</span> · average daily sales &amp; net profit <span>lines</span></div>
+            <p class="ux-sub" data-ux>Gold bars are revenue, on the left axis. The blue line (average sales a day) and green line (net profit, shop + bar counter) use the right axis.</p>
             <div class="perf-chart" id="perf-rev" aria-labelledby="perf-rt"></div>
-            <div class="perf-key"><span><i style="background:#8fa8e0"></i>Average sales a day</span><span><i style="background:#5fb98a"></i>Net profit</span><span><i class="ln" style="background:var(--gold)"></i>Revenue</span></div>
+            <div class="perf-key"><span><i style="background:var(--gold)"></i>Revenue</span><span><i class="ln" style="background:#8fa8e0"></i>Average sales a day</span><span><i class="ln" style="background:#5fb98a"></i>Net profit</span></div>
           </div>
           <div class="perf-box">
             <div class="perf-t" id="perf-pt">Net profit <span>stacked area</span></div>
@@ -3534,6 +3534,9 @@
     return long ? fmtDate(k) : String(+k.slice(8, 10));
   }
   var shortAmt = function (v) { var a = Math.abs(v), s2 = v < 0 ? "−" : ""; return s2 + (a >= 1e7 ? (a / 1e7).toFixed(1) + "Cr" : a >= 1e5 ? (a / 1e5).toFixed(a >= 1e6 ? 0 : 1) + "L" : a >= 1e3 ? Math.round(a / 1e3) + "k" : Math.round(a)); };
+  // top of an axis with 4 even steps, each a round figure (e.g. 60L = 4 × 15L) so bars use the height
+  var axAmt = function (v) { var a = Math.abs(v), sg = v < 0 ? "−" : "", f = function (x) { return String(+x.toFixed(2)); }; return sg + (a >= 1e7 ? f(a / 1e7) + "Cr" : a >= 1e5 ? f(a / 1e5) + "L" : a >= 1e3 ? f(a / 1e3) + "k" : Math.round(a)); };
+  function niceTop4(v) { if (v <= 0) return 1; var p = Math.pow(10, Math.floor(Math.log10(v / 4))), st = [1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 7.5, 10]; for (var i = 0; i < st.length; i++) if (st[i] * p * 4 >= v) return st[i] * p * 4; return 40 * p; }
   function niceTop(v) { if (v <= 0) return 1; var p = Math.pow(10, Math.floor(Math.log10(v))), f = v / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p; }
   function perfHover(box, W, xs, html) {
     var svg = box.querySelector("svg"), tip = box.querySelector(".perf-tip"), hov = box.querySelector(".hov"), hit = box.querySelector(".hit");
@@ -3553,26 +3556,26 @@
     var step = iw / Math.max(1, n), X = function (i) { return L + step * (i + 0.5); };
     var lblEvery = Math.max(1, Math.ceil(n / (day ? 10 : 12)));
     var xlabels = pts.map(function (p, i) { return i % lblEvery === 0 || n <= 12 ? '<text class="ax" x="' + X(i).toFixed(1) + '" y="' + (H - 7) + '" text-anchor="middle">' + perfLabel(p.k) + "</text>" : ""; }).join("");
-    // ----- Revenue columns + average line (right axis)
-    // left axis: average sales a day and net profit (bars); right axis: revenue (line)
-    var topA = niceTop(Math.max.apply(null, pts.map(function (p) { return p.sales; }).concat([1])));
-    // net profit (shop + bar counter) for the period sits beside each revenue bar on the same left axis
+    // ----- Revenue columns (left axis); average sales a day and net profit as lines on the right axis
     var np = function (p) { return day ? p.dayShop + p.dayBar : p.shop + p.bar; };
-    var topR = niceTop(Math.max.apply(null, pts.map(function (p) { return Math.max(p.avg, np(p)); }).concat([1])));
-    var minP = Math.min.apply(null, pts.map(np).concat([0])), rBot = minP < 0 ? -niceTop(-minP) : 0;
-    if (rBot < 0) topR = Math.max(topR, -rBot);
-    var YR = function (v) { return T + ih * (topR - v) / (topR - rBot); }, YA = function (v) { return T + ih * (1 - v / topA); };
+    var topR = niceTop4(Math.max.apply(null, pts.map(function (p) { return p.sales; }).concat([1])) * 1.08);
+    var hiA = Math.max.apply(null, pts.map(function (p) { return Math.max(p.avg, np(p)); }).concat([1])), loA = Math.min.apply(null, pts.map(np).concat([0]));
+    var topA = niceTop4(hiA * 1.05), aBot = 0;
+    if (loA < 0) { var q = topA / 4; aBot = -q * Math.ceil(-loA / q); }
+    var YR = function (v) { return T + ih * (1 - v / topR); }, YA = function (v) { return T + ih * (topA - v) / (topA - aBot); };
     var g = "";
-    for (var i = 0; i <= 4; i++) { var y = T + ih * i / 4; g += '<line class="gl" x1="' + L + '" x2="' + (W - R) + '" y1="' + y + '" y2="' + y + '"/><text class="ax" x="' + (L - 5) + '" y="' + (y + 3) + '" text-anchor="end">' + shortAmt(topR - (topR - rBot) * i / 4) + '</text><text class="ax" x="' + (W - R + 5) + '" y="' + (y + 3) + '" fill="var(--gold)">' + shortAmt(topA * (1 - i / 4)) + "</text>"; }
-    var bw = Math.min(24, step * 0.34), y0 = YR(0);
-    var bars = pts.map(function (p, i) {
-      var y = YR(p.avg), v = np(p), yp = YR(v), out = "";
-      if (p.avg) out += '<rect x="' + (X(i) - bw - 1).toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + (y0 - y).toFixed(1) + '" rx="3" fill="#8fa8e0" fill-opacity="0.85"/>';
-      if (v) out += '<rect x="' + (X(i) + 1).toFixed(1) + '" y="' + Math.min(yp, y0).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(1, Math.abs(y0 - yp)).toFixed(1) + '" rx="3" fill="' + (v >= 0 ? "#5fb98a" : "#e07070") + '" fill-opacity="0.9"/>';
-      return out; }).join("") + (rBot < 0 ? '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y0.toFixed(1) + '" y2="' + y0.toFixed(1) + '" stroke="var(--muted)" stroke-width="1"/>' : "");
-    var withRev = pts.map(function (p, i) { return [i, p]; }).filter(function (x) { return x[1].sales > 0; });
-    var line = withRev.length ? '<path d="M' + withRev.map(function (x) { return X(x[0]).toFixed(1) + " " + YA(x[1].sales).toFixed(1); }).join(" L") + '" fill="none" stroke="var(--gold)" stroke-width="2.2"/>' +
-      withRev.map(function (x) { return '<circle cx="' + X(x[0]).toFixed(1) + '" cy="' + YA(x[1].sales).toFixed(1) + '" r="' + (n > 20 ? 1.8 : 3.4) + '" fill="var(--gold)"/>'; }).join("") : "";
+    for (var i = 0; i <= 4; i++) { var y = T + ih * i / 4; g += '<line class="gl" x1="' + L + '" x2="' + (W - R) + '" y1="' + y + '" y2="' + y + '"/><text class="ax" x="' + (L - 5) + '" y="' + (y + 3) + '" text-anchor="end">' + axAmt(topR * (1 - i / 4)) + '</text><text class="ax" x="' + (W - R + 5) + '" y="' + (y + 3) + '">' + axAmt(topA - (topA - aBot) * i / 4) + "</text>"; }
+    var bw = Math.min(46, step * 0.62);
+    var bars = pts.map(function (p, i) { var y = YR(p.sales); return p.sales ? '<rect x="' + (X(i) - bw / 2).toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + (T + ih - y).toFixed(1) + '" rx="3" fill="var(--gold)" fill-opacity="0.6"/>' +
+      (n <= 14 ? '<text class="ax" x="' + X(i).toFixed(1) + '" y="' + (y - 5).toFixed(1) + '" text-anchor="middle" style="fill:var(--gold);font-weight:600">' + shortAmt(p.sales) + "</text>" : "") : ""; }).join("");
+    if (aBot < 0) bars += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + YA(0).toFixed(1) + '" y2="' + YA(0).toFixed(1) + '" stroke="var(--muted)" stroke-dasharray="3 3" stroke-width="1"/>';
+    var mkLine = function (val, col, keep) {
+      var p2 = pts.map(function (p, i) { return [i, val(p), p]; }).filter(function (x) { return keep(x[2]); });
+      if (!p2.length) return "";
+      return '<path d="M' + p2.map(function (x) { return X(x[0]).toFixed(1) + " " + YA(x[1]).toFixed(1); }).join(" L") + '" fill="none" stroke="' + col + '" stroke-width="2.2" stroke-linejoin="round"/>' +
+        p2.map(function (x) { return '<circle cx="' + X(x[0]).toFixed(1) + '" cy="' + YA(x[1]).toFixed(1) + '" r="' + (n > 20 ? 1.8 : 3.4) + '" fill="' + col + '"/>'; }).join("");
+    };
+    var line = mkLine(function (p) { return p.avg; }, "#8fa8e0", function (p) { return p.avg > 0; }) + mkLine(np, "#5fb98a", function (p) { return p.days > 0 || np(p) !== 0; });
     $("perf-rev").innerHTML = '<svg viewBox="0 0 ' + W + " " + H + '">' + g + bars + line + xlabels + '<line class="hov" y1="' + T + '" y2="' + (T + ih) + '" x1="-10" x2="-10"/><rect class="hit" x="' + L + '" y="' + T + '" width="' + iw + '" height="' + ih + '" fill="transparent"/></svg><div class="perf-tip" hidden></div>';
     perfHover($("perf-rev"), W, pts.map(function (p, i) { return X(i); }), function (i) { var p = pts[i];
       return "<b>" + perfLabel(p.k, true) + "</b><div><span>Revenue</span><span>" + inr.format(p.sales) + "</span></div><div><span>Net profit" + (day ? " (day)" : "") + "</span><span>" + inr.format(np(p)) + "</span></div><div><span>" + (day ? "Average a day, month to date" : "Average a day") + "</span><span>" + inr.format(p.avg) + "</span></div>" + (day ? "" : "<div><span>Days reported</span><span>" + p.days + "</span></div>"); });
