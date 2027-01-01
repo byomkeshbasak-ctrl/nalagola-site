@@ -1398,10 +1398,12 @@
         </div>
         <div class="exb" id="exb">
           <div class="exb-head">
-            <strong>eAbgari daily report</strong><span class="st" id="exb-st">Checking…</span>
+            <strong>eAbgari reports</strong><span class="st" id="exb-st">Checking…</span>
             <label class="exb-dt">Report date <input type="date" id="exb-date"></label>
             <button class="primary" type="button" id="exb-in">Log in</button>
-            <button class="primary" type="button" id="exb-upd">Update eAbgari</button>
+            <button class="primary" type="button" id="exb-upd" title="Daily sales in bulk litres for the report date">Daily sales update</button>
+            <label class="exb-dt" id="exb-mon-l">Month <input type="month" id="exb-month"></label>
+            <button class="primary" type="button" id="exb-mon" title="The month's sales report, due on the 1st of the next month">Monthly sales update</button>
             <button class="ghost" type="button" id="exb-acct">Change login</button>
           </div>
           <form id="exb-ask" hidden autocomplete="off">
@@ -5114,7 +5116,8 @@
     $("exb-in").hidden = ex.connected; $("exb-in").disabled = ex.busy;
     $("exb-in").textContent = ex.busy && !ex.connected ? "Logging in…" : "Log in";
     $("exb-upd").hidden = !ex.connected; $("exb-upd").disabled = ex.busy;
-    $("exb-upd").textContent = ex.busy && ex.connected ? "Updating…" : "Update eAbgari";
+    $("exb-upd").textContent = ex.busy && ex.connected ? "Updating…" : "Daily sales update";
+    $("exb-mon").hidden = $("exb-mon-l").hidden = !ex.connected; $("exb-mon").disabled = ex.busy;
     $("exb-forget").hidden = !ex.saved;
   }
   async function exStatus() {
@@ -5141,7 +5144,7 @@
     if (!d.ok) { exShow(); $(errEl).textContent = (d.error || "eAbgari refused the login.") + (d.trail ? " [" + d.trail.slice(-8).join(" › ") + "]" : "") + (d.first ? " FIRST " + JSON.stringify(d.first) : ""); $(errEl).hidden = false; exSum(sumEl); if (d.saved === false) { ex.saved = false; exFull(d.error); } return false; }
     ex.connected = true; ex.user = d.user; ex.saved = !!d.saved; ex.msg = "";
     $("exb-ask").hidden = true; $("exb-login").hidden = true; exShow();
-    toast("Login successful. Connected to eAbgari. Choose the report date and press Update eAbgari.");
+    toast("Login successful. Connected to eAbgari. Choose the report date and press Daily sales update, or the month and press Monthly sales update.");
     return true;
   }
   $("exb-ask").addEventListener("submit", async function (e) {
@@ -5226,7 +5229,7 @@
       ex.ours = await exOurs(date);
       if (!ex.ours.rows) throw new Error("No stock report uploaded for " + fmtLong(date) + ".");
       var d = await exCall({ action: "preview", date: date });
-      if (d.session === false) { ex.connected = false; ex.busy = false; ex.msg = "Session ended"; exShow(); throw new Error("The eAbgari session has ended. Press Log in, then Update eAbgari again."); }
+      if (d.session === false) { ex.connected = false; ex.busy = false; ex.msg = "Session ended"; exShow(); throw new Error("The eAbgari session has ended. Press Log in, then Daily sales update again."); }
       if (!d.ok) throw new Error(d.error || "eAbgari didn't answer");
       ex.prev = d.rows; ex.cum = {}; ex.date = date;
       // Days missed on eAbgari: if the last day filed there is before the day before this one, this day's
@@ -5256,6 +5259,13 @@
     } catch (e) { ex.busy = false; exShow(); $("exb-t").innerHTML = '<tr><td class="empty">' + esc(String(e.message || e)) + "</td></tr>"; }
   }
   $("exb-upd").addEventListener("click", function () { if (!ex.busy) exRun(); });
+  // Monthly sales report for eAbgari (filed on the 1st for the month before). The portal steps are still to be set up.
+  (function () { var d = new Date(todayISO() + "T00:00:00"); d.setMonth(d.getMonth() - 1); $("exb-month").value = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); })();
+  $("exb-mon").addEventListener("click", function () {
+    if (ex.busy) return;
+    var m = $("exb-month").value; if (!m) { toast("Pick the month first."); return; }
+    toast("Monthly sales update for " + new Date(m + "-01T00:00:00").toLocaleDateString("en-IN", { month: "long", year: "numeric" }) + " isn't set up yet. The eAbgari steps still need to be added.");
+  });
   // ---------- ePos Mismatch: ePos brand + measure rows against our item-wise sales ----------
   // ePos names are WBSBCL's full brand names (as on eBevco); gift-pack variants count as the same item.
   var epNb = function (b) { return String(b || "").replace(/[\s\-–(]*\(?\s*(free\s+)?gift\s*pack\s*\)?\s*$/i, "").replace(/\s+/g, " ").trim(); };
