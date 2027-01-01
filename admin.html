@@ -2625,6 +2625,29 @@
       bal = bf;
       var inMonth = all.filter(function (x) { return x.date >= r[0] && x.date <= r[1]; });
       var isCC = k === "cash_credit", isDues = k === "dues";
+      if (isDues) {
+        // One row a day: credit given, collected, the day's net and the outstanding at the end of the day
+        var days = [], dmap = {};
+        inMonth.forEach(function (x) { var d = dmap[x.date]; if (!d) { d = dmap[x.date] = { date: x.date, g: 0, c: 0 }; days.push(d); } if (x.amt > 0) d.g += x.amt; else d.c -= x.amt; });
+        csv.push(["Date", "Credit given", "Collected", "Net due", "Total outstanding"]);
+        var drows = [];
+        if (r[0] > START_DATE) { drows.push('<tr class="bf"><td>' + fmtDate(r[0]) + ' (brought forward)</td><td></td><td></td><td></td><td class="num">' + inr2.format(bf) + "</td></tr>"); csv.push([r[0], "", "", "", bf]); }
+        var tg = 0, tc = 0;
+        days.forEach(function (d) {
+          var net = d.g - d.c; bal += net; tg += d.g; tc += d.c;
+          drows.push("<tr><td>" + fmtDate(d.date) + '</td><td class="num">' + (d.g ? inr2.format(d.g) : "–") + '</td><td class="num">' + (d.c ? inr2.format(d.c) : "–") +
+            '</td><td class="num" style="color:' + (net > 0 ? "var(--red)" : net < 0 ? "var(--green)" : "var(--muted)") + '">' + (net > 0 ? "+" : net < 0 ? "−" : "") + inr2.format(Math.abs(net)) +
+            '</td><td class="num"><b>' + inr2.format(bal) + "</b></td></tr>");
+          csv.push([d.date, d.g, d.c, net, bal]);
+        });
+        drows.reverse();
+        if (days.length) drows.push('<tr class="tot"><td><b>Month total</b></td><td class="num"><b>' + inr2.format(tg) + '</b></td><td class="num"><b>' + inr2.format(tc) + '</b></td><td class="num"><b>' + (tg - tc > 0 ? "+" : tg - tc < 0 ? "−" : "") + inr2.format(Math.abs(tg - tc)) + '</b></td><td class="num"><b>' + inr2.format(bal) + "</b></td></tr>");
+        el.innerHTML = head + (days.length ? '<div class="table-wrap"><table><thead><tr><th>Date</th><th class="num">Credit given</th><th class="num">Collected</th><th class="num">Net due</th><th class="num">Total outstanding</th></tr></thead><tbody>' + drows.join("") + "</tbody></table></div>" : '<div class="empty">Nothing recorded this month.</div>');
+        el.hidden = false; el.onclick = null;
+        $("stmt-close").onclick = function () { state.stmt = null; el.hidden = true; renderCapital(); };
+        $("stmt-csv").onclick = function () { downloadCSV("nalagola-" + k + "-" + state.month + ".csv", csv[0], csv.slice(1)); };
+        return;
+      }
       var colIn = isCC ? "Drawn" : isDues ? "Credit given" : "In", colOut = isCC ? "Repaid" : isDues ? "Collected" : "Out", colBal = isCC ? "Used" : isDues ? "Outstanding" : "Balance";
       csv.push(["Date", "Details", colIn, colOut, colBal]);
       if (r[0] > START_DATE) { rows.push('<tr class="bf"><td>' + fmtDate(r[0]) + '</td><td>Brought forward</td><td></td><td></td><td class="num">' + inr2.format(bf) + "</td><td></td></tr>"); csv.push([r[0], "Brought forward", "", "", bf]); }
