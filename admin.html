@@ -546,6 +546,7 @@
   .exb-rem input { width: auto; }
   .exb .linkish { background: none; border: 0; padding: 0; color: var(--gold, #d9b26f); text-decoration: underline; cursor: pointer; font-size: inherit; }
   .exb .ex-st.adj { color: var(--amber); } .exb .ex-adj { color: var(--amber); font-weight: 600; }
+  .exb .rr-save { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 4px; }
   .exb tr.rr-bad td { background: rgba(220,38,38,.08); } .exb tr.rr-bad td.ex-st { font-weight: 600; } .exb tr.tot td { font-weight: 600; border-top: 1px solid var(--line, #ddd); }
   .exb .ex-st.ok { color: var(--green); } .exb .ex-st.bad { color: var(--red); } .exb .ex-st.done { color: var(--muted); }
   .stm-t th, .stm-t td { white-space: nowrap; }
@@ -1455,6 +1456,7 @@
           <div class="exb-prev" id="exb-prev" hidden>
             <div class="seg" id="exb-unit" role="group" aria-label="Show eAbgari figures in" style="margin-bottom:8px"><button type="button" data-u="bl" aria-pressed="true">On BL (litres)</button><button type="button" data-u="pcs" aria-pressed="false">On PCS (bottles)</button></div>
             <div class="table-wrap"><table class="stm-t" id="exb-t"></table></div>
+            <div class="rr-save" id="rr-save-w" hidden><button class="primary" type="button" id="rr-save">Save on eAbgari</button><span class="note" id="rr-save-msg"></span></div>
             <p class="note" id="exb-note"></p>
           </div>
         </div>
@@ -5250,7 +5252,7 @@
     var date = $("exb-date").value || stm.latest || todayISO(); $("exb-date").value = date;
     if (!ex.connected) { if (ex.saved) exAsk(); else exFull(""); return; }
     $("exb-ask").hidden = true; $("exb-login").hidden = true;
-    ex.busy = true; ex.res = null; exShow(); $("exb-prev").hidden = false; $("exb-unit").hidden = false;
+    ex.busy = true; ex.res = null; exShow(); $("exb-prev").hidden = false; $("exb-unit").hidden = false; $("rr-save-w").hidden = true;
     $("exb-t").innerHTML = '<tr><td class="empty">Reading your stock report and eAbgari…</td></tr>';
     try {
       ex.ours = await exOurs(date);
@@ -5335,30 +5337,56 @@
     $("exb-note").textContent = "Monthly return for " + new Date(m + "-01T00:00:00").toLocaleDateString("en-IN", { month: "long", year: "numeric" }) + ", in litres (BL). Receipts and sales come from your stock statement for the month; eAbgari works out its closing from its own opening. Differences up to " + RR_TOL.toFixed(2) + " L count as rounding; anything bigger is in red. The return stays editable on eAbgari after SAVE. Fees go in as 0.";
     return big;
   }
+  async function rrCall(body) {
+    var r = await sb.functions.invoke("excise-monthly", { body: body }), d = r.data;
+    if ((!d || d.error) && r.error && r.error.context && r.error.context.json) { try { d = await r.error.context.json(); } catch (e) {} }
+    return d || { error: (r.error && r.error.message) || "No answer from the server" };
+  }
+  var rr = { m: null, ours: null, rows: null };
+  // Monthly sales update: read eAbgari's openings and show the check. Nothing is saved until Save on eAbgari is pressed.
   async function exMonthly() {
     var m = $("exb-month").value; if (!m) { toast("Pick the month first."); return; }
     if (!ex.connected) { if (ex.saved) exAsk(); else exFull(""); return; }
     var mName = new Date(m + "-01T00:00:00").toLocaleDateString("en-IN", { month: "long", year: "numeric" });
-    ex.busy = true; exShow(); $("exb-mon").textContent = "Updating…"; $("exb-prev").hidden = false; $("exb-unit").hidden = true;
-    $("exb-t").innerHTML = '<tr><td class="empty">Reading your stock statement for ' + esc(mName) + " and filling the return on eAbgari…</td></tr>";
+    ex.busy = true; exShow(); $("exb-mon").textContent = "Checking…"; $("exb-prev").hidden = false; $("exb-unit").hidden = true; $("rr-save-w").hidden = true; rr.m = null;
+    $("exb-t").innerHTML = '<tr><td class="empty">Reading your stock statement for ' + esc(mName) + " and the return on eAbgari…</td></tr>";
     var done = function () { ex.busy = false; exShow(); $("exb-mon").textContent = "Monthly sales update"; };
     try {
       var ours = await rrOurs(m);
       if (!ours.n) throw new Error("No stock reports uploaded for " + mName + ".");
       if (ours.lastDay < ours.d2) throw new Error("The stock report for " + fmtLong(ours.d2) + " isn't uploaded yet (latest is " + fmtLong(ours.lastDay) + "). Upload it, then try again.");
       if (ours.odd.length) throw new Error("Set a category for these items in the stock statement first, so they land on the right eAbgari row: " + ours.odd.join(", ") + ".");
-      var rows = {}; RR_MAP.forEach(function (x) { rows[x[1]] = [ours.g[x[1]].si, ours.g[x[1]].so]; });
-      var r = await sb.functions.invoke("excise-monthly", { body: { action: "monthly", month: m, rows: rows, save: true } }), d = r.data;
-      if ((!d || d.error) && r.error && r.error.context && r.error.context.json) { try { d = await r.error.context.json(); } catch (e) {} }
-      d = d || { error: (r.error && r.error.message) || "No answer from the server" };
+      var d = await rrCall({ action: "monthly", month: m, save: false });
       if (d.session === false) { ex.connected = false; ex.msg = "Session ended"; done(); throw new Error("The eAbgari session has ended. Press Log in, then Monthly sales update again."); }
-      if (!d.site && !d.calc) throw new Error(d.error || "eAbgari didn't answer.");
+      if (!d.site) throw new Error(d.error || "eAbgari didn't answer.");
+      // What eAbgari will show once saved: its opening + your receipts − your sales
+      var calc = {}, rows = {};
+      RR_MAP.forEach(function (x) { var op = d.site.rows[x[1]][0], o = ours.g[x[1]]; rows[x[1]] = [o.si, o.so]; calc[x[1]] = [op, o.si, o.so, Math.round((op + o.si - o.so) * 100) / 100]; });
+      RR_TOTS.forEach(function (t) { calc[t[0]] = [0, 1, 2, 3].map(function (i) { return Math.round(RR_MAP.reduce(function (a, x) { return a + (STM_TYPE[x[0]] === t[2] ? calc[x[1]][i] : 0); }, 0) * 100) / 100; }); });
       done();
-      var big = rrRender(m, ours, d);
-      if (d.error) { $("exb-note").textContent = d.error + " " + $("exb-note").textContent; toast(d.error); return; }
-      toast("Monthly return for " + mName + " saved on eAbgari." + (big ? " " + big + " row" + (big > 1 ? "s" : "") + " differ from your stock report; see the red lines." : " Every closing matches your stock report."));
+      var big = rrRender(m, ours, { calc: calc });
+      rr = { m: m, ours: ours, rows: rows };
+      var neg = RR_MAP.filter(function (x) { return calc[x[1]][3] < 0; }).map(function (x) { return x[2]; });
+      $("rr-save-w").hidden = false; $("rr-save").disabled = !!neg.length; $("rr-save").textContent = "Save on eAbgari";
+      $("rr-save-msg").textContent = neg.length ? "Can't save: the closing comes out below zero for " + neg.join(", ") + "." : "Nothing is on eAbgari yet. Check the figures, then press Save." + (big ? " " + big + " row" + (big > 1 ? "s" : "") + " in red." : "");
+      $("exb-note").textContent = "Preview only. " + $("exb-note").textContent;
     } catch (e) { done(); $("exb-t").innerHTML = '<tr><td class="empty">' + esc(String(e.message || e)) + "</td></tr>"; }
   }
+  $("rr-save").addEventListener("click", async function () {
+    if (ex.busy || !rr.m || rr.m !== $("exb-month").value) { toast("Press Monthly sales update again first."); return; }
+    var m = rr.m, mName = new Date(m + "-01T00:00:00").toLocaleDateString("en-IN", { month: "long", year: "numeric" });
+    ex.busy = true; exShow(); this.disabled = true; this.textContent = "Saving…"; $("rr-save-msg").textContent = "";
+    var btn = this, done = function () { ex.busy = false; exShow(); btn.textContent = "Save on eAbgari"; };
+    var d = await rrCall({ action: "monthly", month: m, rows: rr.rows, save: true });
+    done();
+    if (d.session === false) { ex.connected = false; ex.msg = "Session ended"; exShow(); btn.disabled = false; $("rr-save-msg").textContent = "The eAbgari session has ended. Log in, then press Monthly sales update again."; return; }
+    if (!d.site && !d.calc) { btn.disabled = false; $("rr-save-msg").textContent = d.error || "eAbgari didn't answer."; return; }
+    var big = rrRender(m, rr.ours, d);
+    if (d.error) { btn.disabled = false; $("rr-save-msg").textContent = d.error; toast(d.error); return; }
+    btn.textContent = "Saved ✓"; btn.disabled = true;
+    $("rr-save-msg").textContent = "Saved on eAbgari and read back. You can still edit it there.";
+    toast("Monthly return for " + mName + " saved on eAbgari." + (big ? " " + big + " row" + (big > 1 ? "s" : "") + " differ from your stock report." : ""));
+  });
   $("exb-mon").addEventListener("click", function () { if (!ex.busy) exMonthly(); });
   // ---------- ePos Mismatch: ePos brand + measure rows against our item-wise sales ----------
   // ePos names are WBSBCL's full brand names (as on eBevco); gift-pack variants count as the same item.
