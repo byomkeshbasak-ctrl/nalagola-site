@@ -546,6 +546,7 @@
   .exb-rem input { width: auto; }
   .exb .linkish { background: none; border: 0; padding: 0; color: var(--gold, #d9b26f); text-decoration: underline; cursor: pointer; font-size: inherit; }
   .exb .ex-st.adj { color: var(--amber); } .exb .ex-adj { color: var(--amber); font-weight: 600; }
+  .dues-det > td { padding: 0 0 10px 28px !important; background: rgba(255,255,255,.02); } .dues-sub { width: 100%; font-size: .85rem; } .dues-sub th { font-weight: 500; color: var(--muted); } .dues-car { display: inline-block; width: 1em; color: var(--muted); }
   .exb .rr-save { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 4px; }
   .exb tr.rr-bad td { background: rgba(220,38,38,.08); } .exb tr.rr-bad td.ex-st { font-weight: 600; } .exb tr.tot td { font-weight: 600; border-top: 1px solid var(--line, #ddd); }
   .exb .ex-st.ok { color: var(--green); } .exb .ex-st.bad { color: var(--red); } .exb .ex-st.done { color: var(--muted); }
@@ -2632,10 +2633,18 @@
         csv.push(["Date", "Credit given", "Collected", "Net due", "Total outstanding"]);
         var drows = [];
         if (r[0] > START_DATE) { drows.push('<tr class="bf"><td>' + fmtDate(r[0]) + ' (brought forward)</td><td></td><td></td><td></td><td class="num">' + inr2.format(bf) + "</td></tr>"); csv.push([r[0], "", "", "", bf]); }
-        var tg = 0, tc = 0;
+        var tg = 0, tc = 0, byDate = {}, balAfter = duesBalanceAfter(), custInfo = {};
+        (state.custRows || []).forEach(function (c) { custInfo[custKey(c.name)] = c; });
+        state.dues.forEach(function (e) { if (e.entry_date >= r[0] && e.entry_date <= r[1]) (byDate[e.entry_date] = byDate[e.entry_date] || []).push(e); });
+        Object.keys(byDate).forEach(function (k2) { byDate[k2].sort(function (a, b) { return (a.entry_type === b.entry_type ? 0 : a.entry_type === "credit" ? -1 : 1) || a.customer_name.localeCompare(b.customer_name); }); });
         days.forEach(function (d) {
           var net = d.g - d.c; bal += net; tg += d.g; tc += d.c;
-          drows.push("<tr><td>" + fmtDate(d.date) + '</td><td class="num">' + (d.g ? inr2.format(d.g) : "–") + '</td><td class="num">' + (d.c ? inr2.format(d.c) : "–") +
+          var isOpen = !!(state.duesDay || {})[d.date], ents = byDate[d.date] || [];
+          var det = isOpen && ents.length ? '<tr class="dues-det"><td colspan="5"><table class="dues-sub"><thead><tr><th>Customer</th><th>Rep</th><th class="num">Took on credit</th><th class="num">Paid</th><th class="num">Their balance after</th></tr></thead><tbody>' +
+            ents.map(function (e) { var cr = e.entry_type === "credit", c = custInfo[custKey(e.customer_name)] || {};
+              return "<tr><td>" + esc(e.customer_name) + (e.note ? ' <span style="color:var(--muted)">· ' + esc(e.note) + "</span>" : "") + "</td><td>" + esc(c.representative || "–") + '</td><td class="num">' + (cr ? inr2.format(e.amount) : "") + '</td><td class="num">' + (cr ? "" : inr2.format(e.amount)) + '</td><td class="num">' + (balAfter[e.id] != null ? inr2.format(balAfter[e.id]) : "–") + "</td></tr>"; }).join("") + "</tbody></table></td></tr>" : "";
+          if (det) drows.push(det);
+          drows.push('<tr class="dues-day" data-dday="' + d.date + '" style="cursor:pointer"><td><span class="dues-car">' + (isOpen ? "▾" : "▸") + "</span> " + fmtDate(d.date) + " <span style=\"color:var(--muted);font-size:.8em\">(" + ents.length + ")</span>" + '</td><td class="num">' + (d.g ? inr2.format(d.g) : "–") + '</td><td class="num">' + (d.c ? inr2.format(d.c) : "–") +
             '</td><td class="num" style="color:' + (net > 0 ? "var(--red)" : net < 0 ? "var(--green)" : "var(--muted)") + '">' + (net > 0 ? "+" : net < 0 ? "−" : "") + inr2.format(Math.abs(net)) +
             '</td><td class="num"><b>' + inr2.format(bal) + "</b></td></tr>");
           csv.push([d.date, d.g, d.c, net, bal]);
@@ -2643,7 +2652,8 @@
         drows.reverse();
         if (days.length) drows.push('<tr class="tot"><td><b>Month total</b></td><td class="num"><b>' + inr2.format(tg) + '</b></td><td class="num"><b>' + inr2.format(tc) + '</b></td><td class="num"><b>' + (tg - tc > 0 ? "+" : tg - tc < 0 ? "−" : "") + inr2.format(Math.abs(tg - tc)) + '</b></td><td class="num"><b>' + inr2.format(bal) + "</b></td></tr>");
         el.innerHTML = head + (days.length ? '<div class="table-wrap"><table><thead><tr><th>Date</th><th class="num">Credit given</th><th class="num">Collected</th><th class="num">Net due</th><th class="num">Total outstanding</th></tr></thead><tbody>' + drows.join("") + "</tbody></table></div>" : '<div class="empty">Nothing recorded this month.</div>');
-        el.hidden = false; el.onclick = null;
+        el.hidden = false;
+        el.onclick = function (e) { var tr = e.target.closest("[data-dday]"); if (!tr) return; state.duesDay = state.duesDay || {}; state.duesDay[tr.dataset.dday] = !state.duesDay[tr.dataset.dday]; renderStatement(); };
         $("stmt-close").onclick = function () { state.stmt = null; el.hidden = true; renderCapital(); };
         $("stmt-csv").onclick = function () { downloadCSV("nalagola-" + k + "-" + state.month + ".csv", csv[0], csv.slice(1)); };
         return;
