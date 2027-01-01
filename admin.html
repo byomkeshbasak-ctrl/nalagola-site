@@ -546,6 +546,7 @@
   .exb-rem input { width: auto; }
   .exb .linkish { background: none; border: 0; padding: 0; color: var(--gold, #d9b26f); text-decoration: underline; cursor: pointer; font-size: inherit; }
   .exb .ex-st.adj { color: var(--amber); } .exb .ex-adj { color: var(--amber); font-weight: 600; }
+  .exb tr.rr-bad td { background: rgba(220,38,38,.08); } .exb tr.rr-bad td.ex-st { font-weight: 600; } .exb tr.tot td { font-weight: 600; border-top: 1px solid var(--line, #ddd); }
   .exb .ex-st.ok { color: var(--green); } .exb .ex-st.bad { color: var(--red); } .exb .ex-st.done { color: var(--muted); }
   .stm-t th, .stm-t td { white-space: nowrap; }
   .stm-t td.num, .stm-t th.num { text-align: right; font-variant-numeric: tabular-nums; }
@@ -5249,7 +5250,7 @@
     var date = $("exb-date").value || stm.latest || todayISO(); $("exb-date").value = date;
     if (!ex.connected) { if (ex.saved) exAsk(); else exFull(""); return; }
     $("exb-ask").hidden = true; $("exb-login").hidden = true;
-    ex.busy = true; ex.res = null; exShow(); $("exb-prev").hidden = false;
+    ex.busy = true; ex.res = null; exShow(); $("exb-prev").hidden = false; $("exb-unit").hidden = false;
     $("exb-t").innerHTML = '<tr><td class="empty">Reading your stock report and eAbgari…</td></tr>';
     try {
       ex.ours = await exOurs(date);
@@ -5285,13 +5286,80 @@
     } catch (e) { ex.busy = false; exShow(); $("exb-t").innerHTML = '<tr><td class="empty">' + esc(String(e.message || e)) + "</td></tr>"; }
   }
   $("exb-upd").addEventListener("click", function () { if (!ex.busy) exRun(); });
-  // Monthly sales report for eAbgari (filed on the 1st for the month before). The portal steps are still to be set up.
+  // Monthly Revenue Return on eAbgari (filed on the 1st for the month before): receipts and sales per row from the
+  // stock statement for the month, saved on eAbgari (it stays editable there), read back, and each closing eAbgari
+  // works out (its opening + receipts − sales) compared with the closing in your stock report.
   (function () { var d = new Date(todayISO() + "T00:00:00"); d.setMonth(d.getMonth() - 1); $("exb-month").value = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); })();
-  $("exb-mon").addEventListener("click", function () {
-    if (ex.busy) return;
+  var RR_MAP = [
+    ["Whisky (IMFL)", "A_IF01_Whi", "Whisky"], ["Rum (IMFL)", "A_IF02_Rum", "Rum"], ["Vodka (IMFL)", "A_IF03_Vod", "Vodka"], ["Brandy (IMFL)", "A_IF04_Bnd", "Brandy"],
+    ["Gin (IMFL)", "A_IF05_Gin", "Gin & Liqueurs"], ["Whisky (OSBI)", "B_OI06_Whi", "Overseas bottled in India: Whisky"], ["Wine", "D_SS17_Win", "Wines"],
+    ["Beer (India)", "E_BR19_Bmi", "Beer made in India"], ["50 UP IML", "F_CS23_50U", "50° UP IML"], ["60 UP IML", "F_CS24_60U", "60° UP IML"], ["70 UP IML", "F_CS25_70U", "70° UP IML"]
+  ];
+  var RR_TOTS = [["G_TS28_Tsp", "Total Foreign Liquor", "FL"], ["G_TB29_Tbr", "Total Beer", "BEER"], ["G_TW30_Twi", "Total India Made Liquor", "IML"]];
+  var RR_TOL = 0.1;   // litres; anything within this is rounding
+  async function rrOurs(m) {
+    var y = +m.slice(0, 4), mo = +m.slice(5, 7), last = new Date(y, mo, 0).getDate(), d1 = m + "-01", d2 = m + "-" + String(last).padStart(2, "0");
+    var r = await sb.rpc("stock_statement", { d1: d1, d2: d2 });
+    if (r.error) throw new Error(r.error.message);
+    var rows = r.data || [], g = {}, odd = [], lastDay = "";
+    RR_MAP.forEach(function (x) { g[x[1]] = { op: 0, si: 0, so: 0, cl: 0 }; });
+    rows.forEach(function (row) {
+      var L = (Number(row.size_ml) || 0) / 1000, grp = stmGroup(row), hit = RR_MAP.find(function (x) { return x[0] === grp; });
+      if (row.last_date && row.last_date > lastDay) lastDay = row.last_date;
+      var q = ["opening", "stock_in", "stock_out", "closing"].map(function (k) { return (Number(row[k]) || 0) * L; });
+      if (!hit) { if (q.some(function (v) { return v > 0; })) odd.push(row.item_name + " (" + grp + ")"); return; }
+      var t = g[hit[1]]; t.op += q[0]; t.si += q[1]; t.so += q[2]; t.cl += q[3];
+    });
+    Object.keys(g).forEach(function (k) { ["op", "si", "so", "cl"].forEach(function (f) { g[k][f] = Math.round(g[k][f] * 100) / 100; }); });
+    return { n: rows.length, g: g, odd: odd, d2: d2, lastDay: lastDay };
+  }
+  function rrRender(m, ours, res) {
+    var site = res && res.site ? res.site.rows : {}, calc = (res && res.calc) || {}, big = 0;
+    var line = function (label, code, o, cls) {
+      var s = site[code] || calc[code] || [], sop = s[0], scl = s[3];
+      var d = scl == null ? null : Math.round((scl - o.cl) * 100) / 100, st, c;
+      if (d == null) { st = "–"; c = "done"; }
+      else if (Math.abs(d) <= RR_TOL) { st = Math.abs(d) < 0.005 ? "Matches" : "Matches (rounding " + (d > 0 ? "+" : "") + f2(d) + ")"; c = "ok"; }
+      else { big++; st = "Differs by " + (d > 0 ? "+" : "") + f2(d) + " L" + (sop != null && Math.abs(sop - o.op) > RR_TOL ? "; eAbgari's opening " + f2(sop) + " vs yours " + f2(o.op) : ""); c = "bad"; }
+      return '<tr class="' + (cls || "") + (c === "bad" ? " rr-bad" : "") + '"><td>' + esc(label) + '</td><td class="num">' + f2(sop) + '</td><td class="num">' + f2(o.op) + '</td><td class="num">' + f2(o.si) + '</td><td class="num">' + f2(o.so) +
+        '</td><td class="num">' + f2(scl) + '</td><td class="num">' + f2(o.cl) + '</td><td class="ex-st ' + c + '">' + esc(st) + "</td></tr>";
+    };
+    var body = RR_MAP.map(function (x) { return line(x[2], x[1], ours.g[x[1]]); }).join("");
+    body += RR_TOTS.map(function (t) {
+      var o = { op: 0, si: 0, so: 0, cl: 0 };
+      RR_MAP.forEach(function (x) { if (STM_TYPE[x[0]] === t[2]) ["op", "si", "so", "cl"].forEach(function (f) { o[f] += ours.g[x[1]][f]; }); });
+      ["op", "si", "so", "cl"].forEach(function (f) { o[f] = Math.round(o[f] * 100) / 100; });
+      return line(t[1], t[0], o, "tot");
+    }).join("");
+    $("exb-t").innerHTML = '<thead><tr><th>eAbgari row</th><th class="num">Opening (eAbgari)</th><th class="num">Opening (yours)</th><th class="num">Receipts</th><th class="num">Sales</th><th class="num">Closing (eAbgari)</th><th class="num">Closing (yours)</th><th>Check</th></tr></thead><tbody>' + body + "</tbody>";
+    $("exb-note").textContent = "Monthly return for " + new Date(m + "-01T00:00:00").toLocaleDateString("en-IN", { month: "long", year: "numeric" }) + ", in litres (BL). Receipts and sales come from your stock statement for the month; eAbgari works out its closing from its own opening. Differences up to " + RR_TOL.toFixed(2) + " L count as rounding; anything bigger is in red. The return stays editable on eAbgari after SAVE. Fees go in as 0.";
+    return big;
+  }
+  async function exMonthly() {
     var m = $("exb-month").value; if (!m) { toast("Pick the month first."); return; }
-    toast("Monthly sales update for " + new Date(m + "-01T00:00:00").toLocaleDateString("en-IN", { month: "long", year: "numeric" }) + " isn't set up yet. The eAbgari steps still need to be added.");
-  });
+    if (!ex.connected) { if (ex.saved) exAsk(); else exFull(""); return; }
+    var mName = new Date(m + "-01T00:00:00").toLocaleDateString("en-IN", { month: "long", year: "numeric" });
+    ex.busy = true; exShow(); $("exb-mon").textContent = "Updating…"; $("exb-prev").hidden = false; $("exb-unit").hidden = true;
+    $("exb-t").innerHTML = '<tr><td class="empty">Reading your stock statement for ' + esc(mName) + " and filling the return on eAbgari…</td></tr>";
+    var done = function () { ex.busy = false; exShow(); $("exb-mon").textContent = "Monthly sales update"; };
+    try {
+      var ours = await rrOurs(m);
+      if (!ours.n) throw new Error("No stock reports uploaded for " + mName + ".");
+      if (ours.lastDay < ours.d2) throw new Error("The stock report for " + fmtLong(ours.d2) + " isn't uploaded yet (latest is " + fmtLong(ours.lastDay) + "). Upload it, then try again.");
+      if (ours.odd.length) throw new Error("Set a category for these items in the stock statement first, so they land on the right eAbgari row: " + ours.odd.join(", ") + ".");
+      var rows = {}; RR_MAP.forEach(function (x) { rows[x[1]] = [ours.g[x[1]].si, ours.g[x[1]].so]; });
+      var r = await sb.functions.invoke("excise-monthly", { body: { action: "monthly", month: m, rows: rows, save: true } }), d = r.data;
+      if ((!d || d.error) && r.error && r.error.context && r.error.context.json) { try { d = await r.error.context.json(); } catch (e) {} }
+      d = d || { error: (r.error && r.error.message) || "No answer from the server" };
+      if (d.session === false) { ex.connected = false; ex.msg = "Session ended"; done(); throw new Error("The eAbgari session has ended. Press Log in, then Monthly sales update again."); }
+      if (!d.site && !d.calc) throw new Error(d.error || "eAbgari didn't answer.");
+      done();
+      var big = rrRender(m, ours, d);
+      if (d.error) { $("exb-note").textContent = d.error + " " + $("exb-note").textContent; toast(d.error); return; }
+      toast("Monthly return for " + mName + " saved on eAbgari." + (big ? " " + big + " row" + (big > 1 ? "s" : "") + " differ from your stock report; see the red lines." : " Every closing matches your stock report."));
+    } catch (e) { done(); $("exb-t").innerHTML = '<tr><td class="empty">' + esc(String(e.message || e)) + "</td></tr>"; }
+  }
+  $("exb-mon").addEventListener("click", function () { if (!ex.busy) exMonthly(); });
   // ---------- ePos Mismatch: ePos brand + measure rows against our item-wise sales ----------
   // ePos names are WBSBCL's full brand names (as on eBevco); gift-pack variants count as the same item.
   var epNb = function (b) { return String(b || "").replace(/[\s\-–(]*\(?\s*(free\s+)?gift\s*pack\s*\)?\s*$/i, "").replace(/\s+/g, " ").trim(); };
