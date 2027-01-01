@@ -1456,7 +1456,7 @@
           <div class="exb-prev" id="exb-prev" hidden>
             <div class="seg" id="exb-unit" role="group" aria-label="Show eAbgari figures in" style="margin-bottom:8px"><button type="button" data-u="bl" aria-pressed="true">On BL (litres)</button><button type="button" data-u="pcs" aria-pressed="false">On PCS (bottles)</button></div>
             <div class="table-wrap"><table class="stm-t" id="exb-t"></table></div>
-            <div class="rr-save" id="rr-save-w" hidden><button class="primary" type="button" id="rr-save">Save on eAbgari</button><span class="note" id="rr-save-msg"></span></div>
+            <div class="rr-save" id="rr-save-w" hidden><button class="primary" type="button" id="rr-save">Submit on eAbgari</button><span class="note" id="rr-save-msg"></span></div>
             <p class="note" id="exb-note"></p>
           </div>
         </div>
@@ -5334,7 +5334,7 @@
       return line(t[1], t[0], o, "tot");
     }).join("");
     $("exb-t").innerHTML = '<thead><tr><th>eAbgari row</th><th class="num">Opening (eAbgari)</th><th class="num">Opening (yours)</th><th class="num">Receipts</th><th class="num">Sales</th><th class="num">Closing (eAbgari)</th><th class="num">Closing (yours)</th><th>Check</th></tr></thead><tbody>' + body + "</tbody>";
-    $("exb-note").textContent = "Monthly return for " + new Date(m + "-01T00:00:00").toLocaleDateString("en-IN", { month: "long", year: "numeric" }) + ", in litres (BL). Receipts and sales come from your stock statement for the month; eAbgari works out its closing from its own opening. Differences up to " + RR_TOL.toFixed(2) + " L count as rounding; anything bigger is in red. The return stays editable on eAbgari after SAVE. Fees go in as 0.";
+    $("exb-note").textContent = "Monthly return for " + new Date(m + "-01T00:00:00").toLocaleDateString("en-IN", { month: "long", year: "numeric" }) + ", in litres (BL). Receipts and sales come from your stock statement for the month; eAbgari works out its closing from its own opening. Differences up to " + RR_TOL.toFixed(2) + " L count as rounding; anything bigger is in red. Submit is only possible when every closing matches. Fees go in as 0.";
     return big;
   }
   async function rrCall(body) {
@@ -5356,7 +5356,7 @@
       if (!ours.n) throw new Error("No stock reports uploaded for " + mName + ".");
       if (ours.lastDay < ours.d2) throw new Error("The stock report for " + fmtLong(ours.d2) + " isn't uploaded yet (latest is " + fmtLong(ours.lastDay) + "). Upload it, then try again.");
       if (ours.odd.length) throw new Error("Set a category for these items in the stock statement first, so they land on the right eAbgari row: " + ours.odd.join(", ") + ".");
-      var d = await rrCall({ action: "monthly", month: m, save: false });
+      var d = await rrCall({ action: "monthly", month: m });
       if (d.session === false) { ex.connected = false; ex.msg = "Session ended"; done(); throw new Error("The eAbgari session has ended. Press Log in, then Monthly sales update again."); }
       if (!d.site) throw new Error(d.error || "eAbgari didn't answer.");
       // What eAbgari will show once saved: its opening + your receipts − your sales
@@ -5365,27 +5365,32 @@
       RR_TOTS.forEach(function (t) { calc[t[0]] = [0, 1, 2, 3].map(function (i) { return Math.round(RR_MAP.reduce(function (a, x) { return a + (STM_TYPE[x[0]] === t[2] ? calc[x[1]][i] : 0); }, 0) * 100) / 100; }); });
       done();
       var big = rrRender(m, ours, { calc: calc });
-      rr = { m: m, ours: ours, rows: rows };
-      var neg = RR_MAP.filter(function (x) { return calc[x[1]][3] < 0; }).map(function (x) { return x[2]; });
-      $("rr-save-w").hidden = false; $("rr-save").disabled = !!neg.length; $("rr-save").textContent = "Save on eAbgari";
-      $("rr-save-msg").textContent = neg.length ? "Can't save: the closing comes out below zero for " + neg.join(", ") + "." : "Nothing is on eAbgari yet. Check the figures, then press Save." + (big ? " " + big + " row" + (big > 1 ? "s" : "") + " in red." : "");
+      var cls = {}; RR_MAP.forEach(function (x) { cls[x[1]] = ours.g[x[1]].cl; });
+      rr = { m: m, ours: ours, rows: rows, cls: cls };
+      var neg = RR_MAP.filter(function (x) { return calc[x[1]][3] < 0; }).map(function (x) { return x[2]; }), sub = d.status && d.status.submitted;
+      $("rr-save-w").hidden = false; $("rr-save").disabled = !!(neg.length || big || sub); $("rr-save").textContent = sub ? "Already submitted" : "Submit on eAbgari";
+      $("rr-save-msg").textContent = sub ? "The " + mName + " return is already submitted on eAbgari, so it can't be submitted again."
+        : neg.length ? "Can't submit: the closing comes out below zero for " + neg.join(", ") + "."
+        : big ? "Can't submit: " + big + " row" + (big > 1 ? "s differ" : " differs") + " from your stock report by more than rounding (in red). Fix the stock report or eAbgari's opening first."
+        : "Every closing matches your stock report. Nothing is on eAbgari yet: Submit saves the return, checks it, then submits it from Saved Returns.";
       $("exb-note").textContent = "Preview only. " + $("exb-note").textContent;
     } catch (e) { done(); $("exb-t").innerHTML = '<tr><td class="empty">' + esc(String(e.message || e)) + "</td></tr>"; }
   }
   $("rr-save").addEventListener("click", async function () {
     if (ex.busy || !rr.m || rr.m !== $("exb-month").value) { toast("Press Monthly sales update again first."); return; }
+    if (!confirm("Submit the " + new Date(rr.m + "-01T00:00:00").toLocaleDateString("en-IN", { month: "long", year: "numeric" }) + " return on eAbgari? Once submitted it can only be changed through a Change Request.")) return;
     var m = rr.m, mName = new Date(m + "-01T00:00:00").toLocaleDateString("en-IN", { month: "long", year: "numeric" });
-    ex.busy = true; exShow(); this.disabled = true; this.textContent = "Saving…"; $("rr-save-msg").textContent = "";
-    var btn = this, done = function () { ex.busy = false; exShow(); btn.textContent = "Save on eAbgari"; };
-    var d = await rrCall({ action: "monthly", month: m, rows: rr.rows, save: true });
+    ex.busy = true; exShow(); this.disabled = true; this.textContent = "Submitting…"; $("rr-save-msg").textContent = "";
+    var btn = this, done = function () { ex.busy = false; exShow(); btn.textContent = "Submit on eAbgari"; };
+    var d = await rrCall({ action: "monthly", month: m, rows: rr.rows, ours: rr.cls, submit: true });
     done();
     if (d.session === false) { ex.connected = false; ex.msg = "Session ended"; exShow(); btn.disabled = false; $("rr-save-msg").textContent = "The eAbgari session has ended. Log in, then press Monthly sales update again."; return; }
     if (!d.site && !d.calc) { btn.disabled = false; $("rr-save-msg").textContent = d.error || "eAbgari didn't answer."; return; }
     var big = rrRender(m, rr.ours, d);
-    if (d.error) { btn.disabled = false; $("rr-save-msg").textContent = d.error; toast(d.error); return; }
-    btn.textContent = "Saved ✓"; btn.disabled = true;
-    $("rr-save-msg").textContent = "Saved on eAbgari and read back. You can still edit it there.";
-    toast("Monthly return for " + mName + " saved on eAbgari." + (big ? " " + big + " row" + (big > 1 ? "s" : "") + " differ from your stock report." : ""));
+    if (d.error) { btn.disabled = !!d.already; if (d.already) btn.textContent = "Already submitted"; $("rr-save-msg").textContent = d.error; toast(d.error); return; }
+    btn.textContent = "Submitted ✓"; btn.disabled = true;
+    $("rr-save-msg").textContent = "Saved, checked and submitted on eAbgari" + (d.submitted && d.submitted.notes && d.submitted.notes[0] ? " (" + d.submitted.notes[0] + ")" : "") + ".";
+    toast("Monthly return for " + mName + " submitted on eAbgari.");
   });
   $("exb-mon").addEventListener("click", function () { if (!ex.busy) exMonthly(); });
   // ---------- ePos Mismatch: ePos brand + measure rows against our item-wise sales ----------
