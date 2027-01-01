@@ -1143,10 +1143,10 @@
         <div class="perf-chips" id="perf-chips" style="display:none"></div>
         <div class="perf-grid">
           <div class="perf-box">
-            <div class="perf-t" id="perf-rt">Revenue &amp; net profit <span>bars</span> · average daily sales <span>line</span></div>
-            <p class="ux-sub" data-ux>Gold bars are revenue and green bars net profit (shop + bar counter), both on the left axis. The blue line uses the right axis (average sales a day).</p>
+            <div class="perf-t" id="perf-rt">Average daily sales &amp; net profit <span>bars</span> · revenue <span>line</span></div>
+            <p class="ux-sub" data-ux>Blue bars are average sales a day and green bars net profit (shop + bar counter), both on the left axis. The gold line is revenue, on the right axis.</p>
             <div class="perf-chart" id="perf-rev" aria-labelledby="perf-rt"></div>
-            <div class="perf-key"><span><i style="background:var(--gold)"></i>Revenue</span><span><i style="background:#5fb98a"></i>Net profit</span><span><i class="ln" style="background:#8fa8e0"></i>Average sales a day</span></div>
+            <div class="perf-key"><span><i style="background:#8fa8e0"></i>Average sales a day</span><span><i style="background:#5fb98a"></i>Net profit</span><span><i class="ln" style="background:var(--gold)"></i>Revenue</span></div>
           </div>
           <div class="perf-box">
             <div class="perf-t" id="perf-pt">Net profit <span>stacked area</span></div>
@@ -3554,23 +3554,25 @@
     var lblEvery = Math.max(1, Math.ceil(n / (day ? 10 : 12)));
     var xlabels = pts.map(function (p, i) { return i % lblEvery === 0 || n <= 12 ? '<text class="ax" x="' + X(i).toFixed(1) + '" y="' + (H - 7) + '" text-anchor="middle">' + perfLabel(p.k) + "</text>" : ""; }).join("");
     // ----- Revenue columns + average line (right axis)
-    var topR = niceTop(Math.max.apply(null, pts.map(function (p) { return p.sales; }).concat([1]))), topA = niceTop(Math.max.apply(null, pts.map(function (p) { return p.avg; }).concat([1])));
+    // left axis: average sales a day and net profit (bars); right axis: revenue (line)
+    var topA = niceTop(Math.max.apply(null, pts.map(function (p) { return p.sales; }).concat([1])));
     // net profit (shop + bar counter) for the period sits beside each revenue bar on the same left axis
     var np = function (p) { return day ? p.dayShop + p.dayBar : p.shop + p.bar; };
+    var topR = niceTop(Math.max.apply(null, pts.map(function (p) { return Math.max(p.avg, np(p)); }).concat([1])));
     var minP = Math.min.apply(null, pts.map(np).concat([0])), rBot = minP < 0 ? -niceTop(-minP) : 0;
     if (rBot < 0) topR = Math.max(topR, -rBot);
     var YR = function (v) { return T + ih * (topR - v) / (topR - rBot); }, YA = function (v) { return T + ih * (1 - v / topA); };
     var g = "";
-    for (var i = 0; i <= 4; i++) { var y = T + ih * i / 4; g += '<line class="gl" x1="' + L + '" x2="' + (W - R) + '" y1="' + y + '" y2="' + y + '"/><text class="ax" x="' + (L - 5) + '" y="' + (y + 3) + '" text-anchor="end">' + shortAmt(topR - (topR - rBot) * i / 4) + '</text><text class="ax" x="' + (W - R + 5) + '" y="' + (y + 3) + '" fill="#8fa8e0">' + shortAmt(topA * (1 - i / 4)) + "</text>"; }
+    for (var i = 0; i <= 4; i++) { var y = T + ih * i / 4; g += '<line class="gl" x1="' + L + '" x2="' + (W - R) + '" y1="' + y + '" y2="' + y + '"/><text class="ax" x="' + (L - 5) + '" y="' + (y + 3) + '" text-anchor="end">' + shortAmt(topR - (topR - rBot) * i / 4) + '</text><text class="ax" x="' + (W - R + 5) + '" y="' + (y + 3) + '" fill="var(--gold)">' + shortAmt(topA * (1 - i / 4)) + "</text>"; }
     var bw = Math.min(24, step * 0.34), y0 = YR(0);
     var bars = pts.map(function (p, i) {
-      var y = YR(p.sales), v = np(p), yp = YR(v), out = "";
-      if (p.sales) out += '<rect x="' + (X(i) - bw - 1).toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + (y0 - y).toFixed(1) + '" rx="3" fill="var(--gold)" fill-opacity="0.85"/>';
+      var y = YR(p.avg), v = np(p), yp = YR(v), out = "";
+      if (p.avg) out += '<rect x="' + (X(i) - bw - 1).toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + (y0 - y).toFixed(1) + '" rx="3" fill="#8fa8e0" fill-opacity="0.85"/>';
       if (v) out += '<rect x="' + (X(i) + 1).toFixed(1) + '" y="' + Math.min(yp, y0).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(1, Math.abs(y0 - yp)).toFixed(1) + '" rx="3" fill="' + (v >= 0 ? "#5fb98a" : "#e07070") + '" fill-opacity="0.9"/>';
       return out; }).join("") + (rBot < 0 ? '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y0.toFixed(1) + '" y2="' + y0.toFixed(1) + '" stroke="var(--muted)" stroke-width="1"/>' : "");
-    var withAvg = pts.map(function (p, i) { return [i, p]; }).filter(function (x) { return x[1].avg > 0; });
-    var line = withAvg.length ? '<path d="M' + withAvg.map(function (x) { return X(x[0]).toFixed(1) + " " + YA(x[1].avg).toFixed(1); }).join(" L") + '" fill="none" stroke="#8fa8e0" stroke-width="2"/>' +
-      withAvg.map(function (x) { return '<circle cx="' + X(x[0]).toFixed(1) + '" cy="' + YA(x[1].avg).toFixed(1) + '" r="' + (n > 20 ? 1.8 : 3.2) + '" fill="#8fa8e0"/>'; }).join("") : "";
+    var withRev = pts.map(function (p, i) { return [i, p]; }).filter(function (x) { return x[1].sales > 0; });
+    var line = withRev.length ? '<path d="M' + withRev.map(function (x) { return X(x[0]).toFixed(1) + " " + YA(x[1].sales).toFixed(1); }).join(" L") + '" fill="none" stroke="var(--gold)" stroke-width="2.2"/>' +
+      withRev.map(function (x) { return '<circle cx="' + X(x[0]).toFixed(1) + '" cy="' + YA(x[1].sales).toFixed(1) + '" r="' + (n > 20 ? 1.8 : 3.4) + '" fill="var(--gold)"/>'; }).join("") : "";
     $("perf-rev").innerHTML = '<svg viewBox="0 0 ' + W + " " + H + '">' + g + bars + line + xlabels + '<line class="hov" y1="' + T + '" y2="' + (T + ih) + '" x1="-10" x2="-10"/><rect class="hit" x="' + L + '" y="' + T + '" width="' + iw + '" height="' + ih + '" fill="transparent"/></svg><div class="perf-tip" hidden></div>';
     perfHover($("perf-rev"), W, pts.map(function (p, i) { return X(i); }), function (i) { var p = pts[i];
       return "<b>" + perfLabel(p.k, true) + "</b><div><span>Revenue</span><span>" + inr.format(p.sales) + "</span></div><div><span>Net profit" + (day ? " (day)" : "") + "</span><span>" + inr.format(np(p)) + "</span></div><div><span>" + (day ? "Average a day, month to date" : "Average a day") + "</span><span>" + inr.format(p.avg) + "</span></div>" + (day ? "" : "<div><span>Days reported</span><span>" + p.days + "</span></div>"); });
