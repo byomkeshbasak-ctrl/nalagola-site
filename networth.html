@@ -558,6 +558,7 @@
   tr.inote td, tr.inote td:first-child { white-space: normal; line-height: 1.5; }
   .xp, .xp > .card { min-width: 0; }
   @media (max-width: 560px) { .head .v { font-size: 1.6rem; } .topbar .title { font-size: 1.15rem; } .who { display: none; } }
+  .mnav { padding: 6px 10px !important; min-width: 0; line-height: 1; font-size: 1.1rem; }
 </style>
 <style id="ux-theme">
   /* ===== Presentation layer, matched to the shop site =====
@@ -1948,6 +1949,26 @@
   var START_DATE = "2026-11-01"; // net worth, bank, income and expense tracking starts here
 
   var $ = function (id) { return document.getElementById(id); };
+
+  // Month pickers: January 2026 onwards, with ‹ › to step a month back or forward
+  function monthStep(input, by) {
+    var v = input.value || todayMonthISO(), y = +v.slice(0, 4), m = +v.slice(5, 7) - 1 + by;
+    y += Math.floor(m / 12); m = ((m % 12) + 12) % 12;
+    var nv = y + "-" + String(m + 1).padStart(2, "0");
+    if (input.min && nv < input.min) return;
+    if (input.max && nv > input.max) return;
+    input.value = nv; input.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  function todayMonthISO() { var d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); }
+  function monthNav(id) {
+    var i = document.getElementById(id); if (!i || i.dataset.nav) return;
+    i.dataset.nav = "1"; if (!i.min || i.min > "2026-01") i.min = "2026-01";
+    var mk = function (t, by, lbl) { var b = document.createElement("button"); b.type = "button"; b.className = "ghost mnav"; b.textContent = t; b.setAttribute("aria-label", lbl); b.addEventListener("click", function () { monthStep(i, by); }); return b; };
+    i.parentNode.insertBefore(mk("‹", -1, "Previous month"), i);
+    i.parentNode.insertBefore(mk("›", 1, "Next month"), i.nextSibling);
+  }
+  document.addEventListener("DOMContentLoaded", function () { monthNav("in-month"); monthNav("ex-month"); });
+  setTimeout(function () { monthNav("in-month"); monthNav("ex-month"); }, 0);
   var inr = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
   var inr2 = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 0, maximumFractionDigits: 2 });
   var fmtDate = function (d) { var p = d.split("-"); return new Date(+p[0], +p[1] - 1, +p[2]).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }); };
@@ -6684,7 +6705,7 @@
       sel.innerHTML = '<option value="">All categories</option>' + cats.map(function (c) { return '<option value="' + esc(c) + '">' + esc(c) + "</option>"; }).join("");
       sel.value = f.cat;
       // any date since tracking began can be picked; a date outside the month shown switches the view to Overall (tfBind)
-      ["from", "to"].forEach(function (n) { var i = bar.querySelector('[data-f="' + n + '"]'); i.min = o.lo && o.lo < START_DATE ? o.lo : START_DATE; i.max = ""; i.value = f[n]; });
+      ["from", "to"].forEach(function (n) { var i = bar.querySelector('[data-f="' + n + '"]'); i.min = "2026-01-01"; i.max = ""; i.value = f[n]; });
       bar.querySelector('[data-f="sort"]').value = f.sort;
       var di = bar.querySelector('[data-f="desc"]');
       if (di && o.desc) {

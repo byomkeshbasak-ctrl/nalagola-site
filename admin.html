@@ -794,6 +794,7 @@
   tr.mm-row td.mm-cell { color: #fff; background: rgba(214, 69, 69, 0.55); font-weight: 600; }
   .clickable { cursor: pointer; text-decoration: underline; text-decoration-color: var(--line-strong); }
   .clickable:hover { color: var(--gold); }
+  .mnav { padding: 6px 10px !important; min-width: 0; line-height: 1; font-size: 1.1rem; }
 </style>
 <style id="ux-theme">
   /* ===== Presentation layer, aligned with nalagolacsshop.com =====
@@ -1628,6 +1629,26 @@
   var SUPABASE_KEY = "sb_publishable_Xe16oJpxjHO31iWW_u9fNw_qtj2Vmc0";
 
   var $ = function (id) { return document.getElementById(id); };
+
+  // Month pickers: January 2026 onwards, with ‹ › to step a month back or forward
+  function monthStep(input, by) {
+    var v = input.value || todayMonthISO(), y = +v.slice(0, 4), m = +v.slice(5, 7) - 1 + by;
+    y += Math.floor(m / 12); m = ((m % 12) + 12) % 12;
+    var nv = y + "-" + String(m + 1).padStart(2, "0");
+    if (input.min && nv < input.min) return;
+    if (input.max && nv > input.max) return;
+    input.value = nv; input.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  function todayMonthISO() { var d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); }
+  function monthNav(id) {
+    var i = document.getElementById(id); if (!i || i.dataset.nav) return;
+    i.dataset.nav = "1"; if (!i.min || i.min > "2026-01") i.min = "2026-01";
+    var mk = function (t, by, lbl) { var b = document.createElement("button"); b.type = "button"; b.className = "ghost mnav"; b.textContent = t; b.setAttribute("aria-label", lbl); b.addEventListener("click", function () { monthStep(i, by); }); return b; };
+    i.parentNode.insertBefore(mk("‹", -1, "Previous month"), i);
+    i.parentNode.insertBefore(mk("›", 1, "Next month"), i.nextSibling);
+  }
+  document.addEventListener("DOMContentLoaded", function () { monthNav("month"); monthNav("exb-month"); });
+  setTimeout(function () { monthNav("month"); monthNav("exb-month"); }, 0);
   var inr = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
   var inr2 = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 0, maximumFractionDigits: 2 });
   var num = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
@@ -4018,8 +4039,8 @@
           var startLbl = from <= START_DATE ? "Balance on " + fmtLong(START_DATE) + " (opening)" : "Balance before " + fmtLong(from);
           row += '<tr class="sub-row"><td colspan="4">' +
             '<div class="cr-bar"><div class="seg" role="group" aria-label="Period">' + segBtn("all", "All") + segBtn("month", "This month") + segBtn("last", "Last month") + segBtn("7", "Last 7 days") + "</div>" +
-            '<label>From<input type="date" class="cr-in" data-cr="from" min="' + START_DATE + '" value="' + from + '"></label>' +
-            '<label>To<input type="date" class="cr-in" data-cr="to" min="' + START_DATE + '" value="' + to + '"></label></div>' +
+            '<label>From<input type="date" class="cr-in" data-cr="from" min="2026-01-01" value="' + from + '"></label>' +
+            '<label>To<input type="date" class="cr-in" data-cr="to" min="2026-01-01" value="' + to + '"></label></div>' +
             '<div class="cr-sum"><div><span class="l">' + startLbl + '</span><span class="a">' + inr2.format(before) + "</span></div>" +
             '<div><span class="l">Credit given</span><span class="a warn">' + inr2.format(given) + "</span></div>" +
             '<div><span class="l">Collected</span><span class="a ok">' + inr2.format(got) + "</span></div>" +
@@ -6987,7 +7008,7 @@
       sel.innerHTML = '<option value="">All categories</option>' + cats.map(function (c) { return '<option value="' + esc(c) + '">' + esc(c) + "</option>"; }).join("");
       sel.value = f.cat;
       // any date since tracking began can be picked; a date outside the month shown switches the view to Overall (tfBind)
-      ["from", "to"].forEach(function (n) { var i = bar.querySelector('[data-f="' + n + '"]'); i.min = START_DATE; i.max = ""; i.value = f[n]; });
+      ["from", "to"].forEach(function (n) { var i = bar.querySelector('[data-f="' + n + '"]'); i.min = "2026-01-01"; i.max = ""; i.value = f[n]; });
       bar.querySelector('[data-f="sort"]').value = f.sort;
       // who paid (Other income): the names in the rows that pass the Type filter
       var ss = bar.querySelector('[data-f="src"]');
